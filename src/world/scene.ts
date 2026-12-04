@@ -18,7 +18,7 @@ export interface SceneSetup {
 /** Direzione del sole (verso il sole): ovest-sud-ovest, alto ~28° sull'orizzonte. */
 export const SUN_DIR = new THREE.Vector3(-0.8, 0.53, 0.28).normalize();
 
-export const FOG_NEAR = 250;
+export const FOG_NEAR = 180;
 export const FOG_FAR = 750;
 
 /**
@@ -31,6 +31,7 @@ function skyDome(sunDir: THREE.Vector3): THREE.Mesh {
       top: { value: new THREE.Color(COLORS.skyTop) },
       mid: { value: new THREE.Color(COLORS.skyMid) },
       horizon: { value: new THREE.Color(COLORS.horizon) },
+      horizonSun: { value: new THREE.Color(COLORS.horizonSun) },
       sunColor: { value: new THREE.Color(COLORS.sun) },
       sunDir: { value: sunDir },
     },
@@ -41,15 +42,22 @@ function skyDome(sunDir: THREE.Vector3): THREE.Mesh {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: `
-      uniform vec3 top, mid, horizon, sunColor, sunDir;
+      uniform vec3 top, mid, horizon, horizonSun, sunColor, sunDir;
       varying vec3 vDir;
       void main() {
         vec3 d = normalize(vDir);
         float h = max(d.y, 0.0);
-        vec3 c = mix(horizon, mid, smoothstep(0.0, 0.07, h));
-        c = mix(c, top, smoothstep(0.07, 0.45, h));
+        // foschia all'orizzonte più calda dalla parte del sole
+        vec2 dh = normalize(d.xz + 1e-5), sh = normalize(sunDir.xz);
+        float toward = pow(max(dot(dh, sh), 0.0), 3.0);
+        vec3 haze = mix(horizon, horizonSun, toward * 0.45 * (1.0 - smoothstep(0.0, 0.25, h)));
+        vec3 c = mix(haze, mid, smoothstep(0.0, 0.12, h));
+        c = mix(c, top, smoothstep(0.1, 0.6, h));
+        // sole: disco netto con alone caldo
         float s = max(dot(d, sunDir), 0.0);
-        c += sunColor * (pow(s, 800.0) * 1.2 + pow(s, 60.0) * 0.15);
+        float disc = smoothstep(0.99985, 0.99992, s);
+        c = mix(c, vec3(1.6, 1.45, 1.2), disc);
+        c += sunColor * (pow(s, 600.0) * 0.6 + pow(s, 40.0) * 0.22 + pow(s, 6.0) * 0.08);
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

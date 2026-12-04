@@ -3,10 +3,12 @@ import type { AreaKind, RoadKind } from "./types";
 
 /** Palette mediterranea. */
 export const COLORS = {
-  skyTop: "#4f9fd6",
-  skyMid: "#9fcde6",
-  /** Foschia marina all'orizzonte (anche colore della nebbia). */
-  horizon: "#dfe9ea",
+  skyTop: "#3b88cb",
+  skyMid: "#a3c9df",
+  /** Foschia calda all'orizzonte (anche colore della nebbia): luce di pomeriggio. */
+  horizon: "#e6d9c4",
+  /** Foschia verso il sole, più dorata. */
+  horizonSun: "#f0cfa0",
   /** Terra mediterranea un po' olivastra: ben distinta dagli intonaci color sabbia. */
   ground: "#a99d78",
   sea: "#2fb7c0",

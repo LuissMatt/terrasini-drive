@@ -15,7 +15,7 @@ export interface ChunkProps {
   tree: Spot[];
   pine: Spot[];
   palm: Spot[];
-  /** Ingombro delle auto parcheggiate (rettangoli), da aggiungere alle collisioni. */
+  /** Ingombro di auto parcheggiate e tronchi d'albero (rettangoli), da aggiungere alle collisioni. */
   carRings: Ring[];
   /** Fili elettrici: estremi [x, y, z] sui muri. */
   wires: [number, number, number, number, number, number][];
@@ -172,6 +172,9 @@ export function placeProps(
     if (t.p[0] < x0 || t.p[0] >= x0 + chunkSize || t.p[1] < z0 || t.p[1] >= z0 + chunkSize) continue;
     const k = h2(t.p[0], t.p[1]);
     out[t.kind].push({ x: t.p[0], y: ground(t.p[0], t.p[1]) - 0.1, z: t.p[1], rot: k * Math.PI * 2, s: 0.8 + 0.45 * h2(t.p[1], t.p[0]) });
+    // tronco: ostacolo
+    const r = 0.3;
+    out.carRings.push([[t.p[0] - r, t.p[1] - r], [t.p[0] + r, t.p[1] - r], [t.p[0] + r, t.p[1] + r], [t.p[0] - r, t.p[1] + r]]);
   }
   return out;
 }

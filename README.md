@@ -44,6 +44,8 @@ npm run preview           # serve dist/ in locale
 - cinque missioni complete guidate da un pilota automatico;
 - che dal ciglio delle scogliere non si possa scendere.
 
+Le auto parcheggiate e i tronchi degli alberi sono ostacoli anche nelle prove.
+
 Parametri URL:
 - `?debug` — fps, draw call, triangoli, superficie sotto le ruote. Tasti: **F** wireframe, **B** bordi
   dei chunk, **L** collider degli edifici.
@@ -52,7 +54,10 @@ Parametri URL:
   suggerimenti.
 - `?at=x,z,gradi` — posizione e direzione iniziale del motocarro.
 - `?touch` — forza i comandi touch.
-- `?noshadows` — disattiva le ombre (sui telefoni sono già spente).
+- `?play` — salta il menu e parte subito.
+- `?quality=low|medium|high` — forza un preset grafico (vedi sotto).
+- `?noshadows` — disattiva le ombre.
+- `?nodetails` — nasconde balconi, arredo e alberi.
 
 ## Dati
 
@@ -61,7 +66,7 @@ npm run data:fetch        # scarica OSM (Overpass) + edifici Overture + rilievo 
 npm run data:build        # elabora → public/data/city.json + public/data/chunks/*.json
 ```
 
-I dati elaborati sono già in `public/data/` (circa 0,2 MB compressi), quindi questi comandi servono
+I dati elaborati sono già in `public/data/` (circa 0,3 MB compressi), quindi questi comandi servono
 solo per aggiornarli o per cambiare città.
 
 Se Overpass non è raggiungibile:
@@ -89,15 +94,47 @@ curati, abbinati per id OSM).
 
 ## Grafica e suoni
 
-Tutto è generato nel codice, senza asset esterni:
-- **Edifici.** Ogni chunk di 250 m diventa una sola geometria. Le finestre, le persiane verdi e i
-  portoni sono disegnati nello shader e svaniscono con la distanza.
-- **Cielo.** Una cupola con gradiente, il cui orizzonte coincide con la foschia.
-- **Suoni.** Sintetizzati con Web Audio: motore a due tempi, gomme, urti, clacson e jingle. L'audio
-  parte al primo tasto o tocco, come vogliono i browser.
+Tutto è generato nel codice, senza texture né modelli esterni.
 
-Obiettivi della specifica: meno di 150 draw call (in gioco circa 55–60), 60 fps su PC e 30 fps su
-telefono.
+**Preset grafici.** Si sceglie dal menu (pulsante "Grafica") e la scelta resta salvata. Di default è
+Medio su telefono e Alto su PC.
+
+| | Basso | Medio | Alto |
+|---|---|---|---|
+| Risoluzione massima | 1,5× | 2× | 2× |
+| Antialias | sì | sì | sì |
+| Ombre del sole | no | no | sì |
+| Dettagli delle facciate entro | 130 m | 180 m | 230 m |
+| Balconi e arredo entro | 110 m | 150 m | 200 m |
+
+**Luce.** Sole basso di pomeriggio da ovest-sud-ovest, luce emisferica cielo/suolo, tone mapping
+ACES. Una macchia d'ombra sotto il motocarro su tutti i preset e muri più scuri alla base.
+
+**Edifici.** Ogni chunk di 250 m diventa una sola geometria. I muri lunghi sono divisi in case
+affiancate di 6–12 m, ognuna con colore, altezza, cornicione e parapetto propri. Nello shader sono
+disegnati:
+- finestre con cornice, davanzale e persiane aperte, chiuse o socchiuse;
+- al piano terra portoni, saracinesche, vetrine con insegna e finestrelle con grata;
+- grana dell'intonaco, colature e sporco in basso.
+
+Le scelte sono deterministiche: un hash intero, identico in JS e GLSL, decide anche dove stanno i balconi.
+
+**Suolo.** Un materiale procedurale per le strade: asfalto con grana e mezzeria, basolato di pietra
+lavica nel centro storico, sterrato e lastricato. I marciapiedi sono rialzati e hanno il cordolo. Il
+terreno ha grana e macchie calcolate nello shader.
+
+**Arredo.** Balconi in ferro battuto, lampioni, auto parcheggiate, vasi, alberi e palme sono
+`InstancedMesh`: una draw call per tipo, con le istanze più vicine al giocatore. I fili elettrici tra
+le case fanno parte della geometria degli edifici. In OSM ci sono solo 2 alberi e 2 filari, quindi la
+pipeline aggiunge alberi decorativi in parchi e prati e palme nelle piazze (segnati `osm: false`).
+
+**Cielo.** Una cupola con gradiente, il sole e una foschia calda all'orizzonte, che coincide con la nebbia.
+
+**Suoni.** Sintetizzati con Web Audio: motore a due tempi, gomme, urti, clacson e jingle. L'audio parte
+al primo tasto o tocco, come vogliono i browser.
+
+Obiettivi: meno di 150 draw call (in gioco circa 55 su Medio e 90 su Alto, ombre comprese), 60 fps su
+PC e almeno 30 fps su telefono.
 
 ## Pubblicazione
 

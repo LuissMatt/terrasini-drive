@@ -34,7 +34,7 @@ for (const ref of city.chunks) {
   walls.addRings(`cars_${c.key}`, props.carRings);
   parkedCars += props.carRings.length;
 }
-console.log(`(auto parcheggiate come ostacoli: ${parkedCars})`);
+console.log(`(ostacoli in più: auto parcheggiate e tronchi, ${parkedCars})`);
 walls.addRings("breakwaters", city.lines.filter((l) => l.kind === "breakwater").map(breakwaterOutline));
 const surface = new SurfaceIndex(city, city.sea.map((r) => extendRing(r, city.meta.bounds)));
 surface.setGround(terrain.at, PIER_TOP);

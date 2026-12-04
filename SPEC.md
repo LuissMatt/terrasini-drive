@@ -200,7 +200,7 @@ Comandi npm: `data:fetch`, `data:build`, `dev`, `build`, `preview`.
 - Rilievo da Copernicus DEM GLO-30, scogliere dalle linee OSM, strade livellate, assetto del veicolo sul terreno.
 - ✅ Dal ciglio delle scogliere non si scende; le missioni restano completabili.
 
-**Fase 6 — Realismo**
+**Fase 6 — Realismo** ✅
 
 Si lavora una sotto-fase alla volta; alla fine di ognuna ci si ferma con uno screenshot.
 Vincoli: solo asset generati da codice o CC0; su mobile almeno 30 fps; preset grafici **Basso / Medio / Alto**
@@ -211,16 +211,17 @@ Vincoli: solo asset generati da codice o CC0; su mobile almeno 30 fps; preset gr
 - **6.2 Luce.** Sole direzionale basso e inclinato (luce di pomeriggio), così pareti orientate diversamente
   hanno luminosità diverse; luce emisferica cielo/terra; tone mapping ACES e output sRGB corretto;
   ombre sul preset Alto, macchia d'ombra sotto il veicolo su tutti i preset; ombreggiatura (AO) alla base
-  dei muri nei colori dei vertici.
+  dei muri nei colori dei vertici. ✅
 - **6.3 Suolo.** Materiali separati per asfalto (grigio scuro con grana), marciapiedi rialzati con cordolo,
-  basolato nel centro storico, terreno/sterrato; colori ben distinti dagli intonaci.
+  basolato nel centro storico, terreno/sterrato; colori ben distinti dagli intonaci. ✅
 - **6.4 Facciate.** Muri lunghi divisi in case affiancate (larghezza 6–12 m) con colore, altezza e cornicione
   diversi; finestre con cornice, davanzale e persiane (aperte, chiuse o socchiuse, in modo deterministico);
   balconi in ferro battuto ai piani alti; piano terra con saracinesche, portoni e vetrine; parapetto sui
-  tetti piani; grana dell'intonaco e sporco in basso con rumore procedurale nello shader.
+  tetti piani; grana dell'intonaco e sporco in basso con rumore procedurale nello shader. ✅
 - **6.5 Arredo.** Lampioni, auto parcheggiate, vasi, fili elettrici tra le case, qualche albero e palma da
-  OSM; tutto con `InstancedMesh`.
-- **6.6 Atmosfera.** Cielo con gradiente e sole, nebbia calda in lontananza.
+  OSM; tutto con `InstancedMesh`. ✅ (In OSM ci sono solo 2 alberi e 2 filari: si aggiungono alberi
+  decorativi in parchi e prati e palme nelle piazze, segnati `osm: false` nei dati.)
+- **6.6 Atmosfera.** Cielo con gradiente e sole, nebbia calda in lontananza. ✅
 
 ---
 
