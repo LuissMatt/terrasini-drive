@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import { simplify, polygon as turfPolygon } from "@turf/turf";
+import { featureCollection, intersect, simplify, polygon as turfPolygon } from "@turf/turf";
 import { CITY } from "../config/city.ts";
 import { CURATED_POIS } from "../config/pois.ts";
 import type { Place,
@@ -234,6 +234,8 @@ function buildingHeight(id: number, t: Tags, kind: BuildingKind): number {
 }
 
 const buildings: Building[] = [];
+/** Tag OSM di ogni edificio (per la suddivisione in case). */
+const buildingTags = new Map<Building, Tags>();
 let discardedSmall = 0;
 for (const e of shapes) {
   const t = e.tags;
@@ -246,7 +248,7 @@ for (const e of shapes) {
     const n = normalizePoly(s);
     // a Terrasini prevalgono le terrazze piatte: cotto solo su chiese e su una parte degli edifici piccoli
     const tiled = kind === "church" || (Math.abs(signedArea(s.outer)) < 250 && rand01(e.id, 3) < 0.2);
-    buildings.push({
+    const b: Building = {
       id: e.id,
       outline: n.outer,
       ...(n.holes.length ? { holes: n.holes } : {}),
@@ -255,7 +257,9 @@ for (const e of shapes) {
       color: kind === "church" ? pick(PALETTE.church, e.id, 2) : pick(PALETTE.walls, e.id, 2),
       roof: tiled ? pick(PALETTE.roofsTile, e.id, 4) : pick(PALETTE.roofsFlat, e.id, 4),
       source: "osm",
-    });
+    };
+    buildings.push(b);
+    buildingTags.set(b, t);
   }
 }
 
@@ -589,6 +593,138 @@ let blockedEdges = 0;
     }
     if (blocked) { e.blocked = true; blockedEdges++; }
   }
+}
+
+// ───────────────────────────── Case affiancate ─────────────────────────────
+// building=terrace e blocchi grandi (lato su strada > 20 m) diventano case singole: il poligono si taglia
+// con linee perpendicolari al lato su strada, ogni 6–12 m (larghezze deterministiche dal seed dell'id).
+// Ogni casa ha 2–4 piani (o building:levels del blocco), colore e cornicione propri.
+// Se dentro il blocco OSM ha già edifici singoli (house/apartments/...), si usano quelli e non si divide.
+const splitStats = { blocks: 0, houses: 0, terrace: 0, skippedSingles: 0, skippedHoles: 0 };
+{
+  const SINGLE = new Set(["house", "apartments", "detached", "semidetached_house", "residential"]);
+  const singles = buildings.filter((b) => SINGLE.has(buildingTags.get(b)?.building ?? "")).map((b) => ({ b, c: centroid(b.outline) }));
+  // segmenti delle strade (escluse piste e sentieri) su griglia, per trovare i lati che danno su strada
+  const cell = 25;
+  const grid = new Map<number, { a: Vec2; b: Vec2; hw: number }[]>();
+  const gk = (ix: number, iz: number) => (ix + 32768) * 65536 + (iz + 32768);
+  for (const r of roads) {
+    if (r.kind === "footway" || r.kind === "track") continue;
+    for (let i = 1; i < r.points.length; i++) {
+      const a = r.points[i - 1]!, b = r.points[i]!;
+      for (let ix = Math.floor(Math.min(a[0], b[0]) / cell) - 1; ix <= Math.floor(Math.max(a[0], b[0]) / cell) + 1; ix++)
+        for (let iz = Math.floor(Math.min(a[1], b[1]) / cell) - 1; iz <= Math.floor(Math.max(a[1], b[1]) / cell) + 1; iz++) {
+          const k = gk(ix, iz);
+          let l = grid.get(k);
+          if (!l) grid.set(k, (l = []));
+          l.push({ a, b, hw: r.width / 2 });
+        }
+    }
+  }
+  /** Il lato a→c (anello antiorario) dà su una strada? Si guarda 3 m fuori dal muro, in 3 punti. */
+  const facesRoad = (a: Vec2, c: Vec2): boolean => {
+    const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    const tx = (c[0] - a[0]) / len, tz = (c[1] - a[1]) / len;
+    const nx = tz, nz = -tx; // esterno
+    let hits = 0;
+    for (const f of [0.2, 0.5, 0.8]) {
+      const p: Vec2 = [a[0] + (c[0] - a[0]) * f + nx * 3, a[1] + (c[1] - a[1]) * f + nz * 3];
+      const segs = grid.get(gk(Math.floor(p[0] / cell), Math.floor(p[1] / cell))) ?? [];
+      if (segs.some((sg) => {
+        const dx = sg.b[0] - sg.a[0], dz = sg.b[1] - sg.a[1], L = Math.hypot(dx, dz) || 1;
+        if (Math.abs((dx * tx + dz * tz) / L) < 0.8) return false; // strada non parallela al lato
+        const t = Math.max(0, Math.min(1, ((p[0] - sg.a[0]) * dx + (p[1] - sg.a[1]) * dz) / (L * L)));
+        return Math.hypot(p[0] - sg.a[0] - t * dx, p[1] - sg.a[1] - t * dz) < sg.hw + 4;
+      })) hits++;
+    }
+    return hits >= 2;
+  };
+  const hash = (a: number, b: number): number => {
+    let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35);
+    h ^= h >>> 15;
+    return (Math.imul(h, 0x27d4eb2d) >>> 0) || 1;
+  };
+  /** Larghezze 6–12 m dal seed, riscalate perché sommino esattamente a L. */
+  const widths = (L: number, seed: number): number[] => {
+    const w: number[] = [];
+    let sum = 0;
+    for (let i = 0; sum < L; i++) { const x = 6 + 6 * rand01(seed, 100 + i); w.push(x); sum += x; }
+    // ultimo pezzo: tienilo se la somma si avvicina di più a L, altrimenti toglilo
+    if (w.length > 1 && Math.abs(sum - w[w.length - 1]! - L) < Math.abs(sum - L)) sum -= w.pop()!;
+    return w.map((x) => (x * L) / sum);
+  };
+
+  const out: Building[] = [];
+  for (const b of buildings) {
+    const t = buildingTags.get(b);
+    const terrace = t?.building === "terrace";
+    if (b.kind !== "house" || (b.source === "osm" && !terrace && !["yes", "residential"].includes(t?.building ?? ""))) { out.push(b); continue; }
+    // lato su strada più lungo
+    const ring = b.outline;
+    let best = -1, bestLen = 0, longest = 0, longestLen = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i]!, c = ring[(i + 1) % ring.length]!;
+      const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+      if (len > longestLen) { longest = i; longestLen = len; }
+      if (len > bestLen && len > 20 && facesRoad(a, c)) { best = i; bestLen = len; }
+    }
+    if (best < 0 && terrace && longestLen >= 12) best = longest;
+    if (best < 0) { out.push(b); continue; }
+    if (b.holes?.length) { splitStats.skippedHoles++; out.push(b); continue; }
+    if (singles.some((s) => s.b !== b && pointInRing(s.c, ring))) { splitStats.skippedSingles++; out.push(b); continue; }
+
+    const a = ring[best]!, c = ring[(best + 1) % ring.length]!;
+    const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    const tx = (c[0] - a[0]) / len, tz = (c[1] - a[1]) / len;
+    // estensione del poligono lungo il lato (s) e in profondità (d, verso l'interno)
+    let s0 = Infinity, s1 = -Infinity, d1 = 0;
+    for (const p of ring) {
+      const s = (p[0] - a[0]) * tx + (p[1] - a[1]) * tz;
+      const d = -((p[0] - a[0]) * tz - (p[1] - a[1]) * tx);
+      s0 = Math.min(s0, s); s1 = Math.max(s1, s); d1 = Math.max(d1, d);
+    }
+    const ws = widths(s1 - s0, hash(b.id, 1));
+    if (ws.length < 2) { out.push(b); continue; }
+    const P = (s: number, d: number): number[] => [a[0] + tx * s - tz * d, a[1] + tz * s + tx * d]; // d verso l'interno
+    const shape = turfPolygon([[...ring, ring[0]!].map((p) => [p[0], p[1]])]);
+    const pad = 2;
+    const parentLevels = parseMeters(t?.["building:levels"]);
+    const parentHeight = parseMeters(t?.height);
+    let s = s0, made = 0;
+    for (let k = 0; k < ws.length; k++) {
+      const sa = k === 0 ? s0 - pad : s, sb = k === ws.length - 1 ? s1 + pad : s + ws[k]!;
+      s += ws[k]!;
+      const strip = turfPolygon([[P(sa, -pad), P(sb, -pad), P(sb, d1 + pad), P(sa, d1 + pad), P(sa, -pad)]]);
+      const cut = intersect(featureCollection([shape, strip]));
+      if (!cut) continue;
+      const polys = cut.geometry.type === "Polygon" ? [cut.geometry.coordinates] : cut.geometry.coordinates;
+      for (let j = 0; j < polys.length; j++) {
+        const outer = openRing(polys[j]![0]!.map((q) => [q[0]!, q[1]!] as Vec2));
+        if (outer.length < 3 || Math.abs(signedArea(outer)) < 4) continue;
+        const id = hash(b.id, 2 + k * 16 + j);
+        const levels = parentLevels ?? 2 + Math.floor(rand01(id, 5) * 3);
+        const height = parentLevels || !parentHeight ? levels * 3.2 + 0.4 : parentHeight;
+        const n = normalizePoly({ outer, holes: [] });
+        out.push({
+          id,
+          outline: n.outer,
+          height: r1(height),
+          kind: "house",
+          color: pick(PALETTE.walls, id, 2),
+          roof: b.roof,
+          source: b.source,
+          part: 1,
+        });
+        made++;
+      }
+    }
+    if (!made) { out.push(b); continue; }
+    splitStats.blocks++;
+    splitStats.houses += made;
+    if (terrace) splitStats.terrace++;
+  }
+  buildings.length = 0;
+  buildings.push(...out);
 }
 
 // ───────────────────────────── POI ─────────────────────────────
@@ -1175,6 +1311,7 @@ console.log(`Edifici: ${buildings.length} — OSM ${buildings.filter((b) => b.so
 if (overtureStats.total) {
   console.log(`  Overture ${overtureStats.release}: ${overtureStats.total} totali, ${overtureStats.osmSource} già OSM; scartati: < 15 m² ${overtureStats.small}, in piazza ${overtureStats.inSquare}, sovrapposti a OSM ${overtureStats.overlapOsm}, su strada ${overtureStats.onRoad}`);
 }
+console.log(`  case affiancate: ${splitStats.blocks} blocchi divisi (di cui terrace ${splitStats.terrace}) in ${splitStats.houses} case; non divisi: ${splitStats.skippedSingles} con edifici singoli OSM dentro, ${splitStats.skippedHoles} con cortili`);
 console.log(`  tipi: ${count(buildings.map((b) => b.kind))}`);
 console.log(`  altezza OSM da: height ${heightSource.height}, building:levels ${heightSource.levels}, default ${heightSource.default}`);
 console.log(`Strade: ${roads.length} way, ${km(roads)} km totali, ${km(roads.filter((r) => r.drivable))} km guidabili`);

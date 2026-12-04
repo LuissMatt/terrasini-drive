@@ -242,7 +242,7 @@ export function buildBuildingsGeometry(
     const g = hi, y0 = lo - 0.4;
     const big = b.height >= 5;
     // altezza base: sui blocchi alti un piano in meno, che le singole case riguadagnano (0–2 piani)
-    const Hb = b.height >= 9 ? b.height - FLOOR_H : b.height;
+    const Hb = b.height >= 9 && !b.part ? b.height - FLOOR_H : b.height;
     const tiled = roofC.r > roofC.g * 1.4; // tetto a tegole: niente parapetto
     const parapet = big && !tiled;
     const houseW = 6 + R() * 6;
@@ -261,7 +261,7 @@ export function buildBuildingsGeometry(
         if (len < 1e-3) continue;
         const tx = dx / len, tz = dz / len;
         const n = V(tz, 0, -tx); // normale verso l'esterno
-        const pieces = len < 12 ? 1 : Math.max(1, Math.round(len / houseW));
+        const pieces = len < 12 || b.part ? 1 : Math.max(1, Math.round(len / houseW));
         const L = len / pieces;
         for (let k = 0; k < pieces; k++, segIdx++) {
           const seed = (Math.abs(b.id) * 7 + segIdx * 97) % 1009;
@@ -273,7 +273,8 @@ export function buildBuildingsGeometry(
           else wall.copy(base);
           // piani in più (case affiancate di altezze diverse)
           let extra = 0;
-          if (b.height >= 9 && !courtyard) extra = [0, 1, 1, 2][Math.floor(ihash(seed, 5, 2) * 4)]! * FLOOR_H;
+          if (b.part) extra = 0;
+          else if (b.height >= 9 && !courtyard) extra = [0, 1, 1, 2][Math.floor(ihash(seed, 5, 2) * 4)]! * FLOOR_H;
           else if (b.height >= 6 && !courtyard && pieces > 1) extra = ihash(seed, 5, 2) < 0.3 ? FLOOR_H : 0;
           let depth = 0;
           if (extra > 0) {

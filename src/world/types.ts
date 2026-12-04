@@ -16,6 +16,7 @@ export interface Building {
   color: string; // hex muro
   roof: string; // hex tetto
   source: "osm" | "ms"; // ms = Microsoft ML Buildings via Overture
+  part?: 1; // casa ricavata dalla suddivisione di un blocco: altezza e colore già propri
 }
 
 export type RoadKind =
