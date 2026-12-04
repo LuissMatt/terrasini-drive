@@ -13,6 +13,7 @@ import { CURATED_POIS } from "../config/pois.ts";
 import type {
   Area, AreaKind, Building, BuildingKind, ChunkData, ChunkRef, CityData, GraphEdge, GraphNode,
   Line, Poi, Ring, Road, RoadKind, Vec2,
+  Tree,
 } from "../src/world/types.ts";
 import { chunkKey } from "../src/world/types.ts";
 
@@ -1006,6 +1007,77 @@ for (const c of [...chunkMap.values()].sort((a, b) => a.cz - b.cz || a.cx - b.cx
   chunkRefs.push({ key: c.key, cx: c.cx, cz: c.cz, file, buildings: c.buildings.length, roads: c.roads.length });
 }
 
+// ───────────────────────────── Alberi ─────────────────────────────
+// Da OSM (alberi isolati e filari), più alcuni alberi decorativi in parchi e prati e palme nelle piazze
+// (posizioni pseudo-casuali ma deterministiche, lontane da strade ed edifici).
+const trees: Tree[] = [];
+{
+  const roadSegs = roads.map((r) => ({ pts: r.points, hw: r.width / 2 }));
+  const nearRoad = (p: Vec2, m: number) => roadSegs.some((r) => {
+    for (let i = 1; i < r.pts.length; i++) {
+      const a = r.pts[i - 1]!, b = r.pts[i]!;
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2));
+      if (Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t) < r.hw + m) return true;
+    }
+    return false;
+  });
+  const bGrid = new Map<string, Building[]>();
+  for (const b of buildings) {
+    const c = centroid(b.outline);
+    const k = `${Math.floor(c[0] / 50)}_${Math.floor(c[1] / 50)}`;
+    (bGrid.get(k) ?? bGrid.set(k, []).get(k)!).push(b);
+  }
+  const inBuilding = (p: Vec2) => {
+    const ix = Math.floor(p[0] / 50), iz = Math.floor(p[1] / 50);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      for (const bd of bGrid.get(`${ix + a}_${iz + b}`) ?? []) if (pointInRing(p, bd.outline)) return true;
+    }
+    return false;
+  };
+  const inSea = (p: Vec2) => sea.some((r) => pointInRing(p, r));
+  const ok = (p: Vec2, m: number) => p[0] > minX && p[0] < maxX && p[1] > minZ && p[1] < maxZ && !inSea(p) && !inBuilding(p) && !nearRoad(p, m);
+  for (const e of raw.elements) {
+    const t = (e as OsmElement & { tags?: Tags }).tags;
+    if (e.type === "node" && t?.natural === "tree") {
+      const n = e as OsmNode;
+      const p = roundPt(project(n.lat, n.lon));
+      if (ok(p, 0)) trees.push({ p, kind: t.leaf_type === "needleleaved" ? "pine" : t.genus === "Phoenix" || t.genus === "Washingtonia" ? "palm" : "tree", osm: true });
+    }
+    if (e.type === "way" && t?.natural === "tree_row") {
+      const pts = wayPoints(e as OsmWay);
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1]!, b = pts[i]!;
+        const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 7));
+        for (let k = 0; k < n; k++) {
+          const p = roundPt([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+          if (ok(p, 0)) trees.push({ p, kind: t.leaf_type === "needleleaved" ? "pine" : "tree", osm: true });
+        }
+      }
+    }
+  }
+  for (const a of areas) {
+    const decor = a.kind === "park" ? { step: 9, kind: "tree" as const, p: 0.75 } : a.kind === "grass" ? { step: 14, kind: "tree" as const, p: 0.4 }
+      : a.kind === "square" ? { step: 13, kind: "palm" as const, p: 0.55 } : null;
+    if (!decor) continue;
+    const xs = a.outline.map((q) => q[0]), zs = a.outline.map((q) => q[1]);
+    let placed = 0;
+    for (let x = Math.min(...xs); x < Math.max(...xs); x += decor.step) {
+      for (let z = Math.min(...zs); z < Math.max(...zs); z += decor.step) {
+        const seed = Math.abs(a.id) + Math.round(x * 7 + z * 13);
+        if (rand01(seed, 1) > decor.p) continue;
+        const p = roundPt([x + (rand01(seed, 2) - 0.5) * decor.step * 0.7, z + (rand01(seed, 3) - 0.5) * decor.step * 0.7]);
+        if (!pointInRing(p, a.outline) || (a.holes ?? []).some((h) => pointInRing(p, h))) continue;
+        if (!ok(p, 2.5)) continue;
+        const kind = decor.kind === "tree" && rand01(seed, 4) < 0.3 ? "pine" : decor.kind;
+        trees.push({ p, kind, osm: false });
+        if (++placed >= (a.kind === "square" ? 10 : 80)) break;
+      }
+    }
+  }
+}
+
 const spawnOk = pois.some((p) => p.id === CITY.spawn);
 const city: CityData = {
   meta: {
@@ -1033,6 +1105,7 @@ const city: CityData = {
   pois,
   graph: { nodes: graphNodes, edges: graphEdges },
   chunks: chunkRefs,
+  trees,
 };
 const cityGz = writeJson(join(OUT_DIR, "city.json"), city);
 
@@ -1062,6 +1135,7 @@ const todo = pois.filter((p) => p.curated && !p.description).map((p) => p.id);
 if (todo.length) console.log(`  TODO descrizioni mancanti: ${todo.join(", ")}`);
 if (!spawnOk) console.log(`  ⚠ spawn "${CITY.spawn}" non è un POI valido`);
 console.log(terrainStats + terrainStats2);
+console.log(`Alberi: ${trees.length} (da OSM ${trees.filter((t) => t.osm).length}; decorativi: ${count(trees.filter((t) => !t.osm).map((t) => t.kind))})`);
 console.log(`Chunk: ${chunkRefs.length} celle da ${CS} m`);
 console.log(`File: city.json ${(cityGz / 1024).toFixed(0)} KB gz · totale ${(totalRaw / 1e6).toFixed(2)} MB (${(totalGz / 1e6).toFixed(2)} MB gzip, limite 5 MB)`);
 if (totalGz > 5e6) console.log("  ⚠ supera il limite di 5 MB gzip!");

@@ -62,7 +62,7 @@ function groundRange(b: Building, ground: (x: number, z: number) => number): [nu
 }
 
 /** Distanza dal punto p, nella direzione d, al primo lato del contorno (spessore dell'edificio). */
-function rayToEdges(p: Vec2, d: Vec2, rings: Ring[]): number {
+export function rayToEdges(p: Vec2, d: Vec2, rings: Ring[]): number {
   let best = Infinity;
   for (const r of rings) {
     for (let i = 0; i < r.length; i++) {
@@ -172,13 +172,19 @@ function rnd(seed: number): () => number {
 export interface BuildingsResult {
   geometry: THREE.BufferGeometry;
   balconies: BalconySpot[];
+  /** Vasi di fiori accanto ai portoni e sui balconi. */
+  pots: BalconySpot[];
 }
 
+/** Filo elettrico: estremi [x, y, z] (con una leggera catenaria). */
+export type Wire = [number, number, number, number, number, number];
+
 /** Tutti gli edifici di un chunk uniti in una sola geometria (una draw call), più i punti dei balconi. */
-export function buildBuildingsGeometry(buildings: Building[], ground: (x: number, z: number) => number = () => 0): BuildingsResult | null {
+export function buildBuildingsGeometry(buildings: Building[], ground: (x: number, z: number) => number = () => 0, wires: Wire[] = []): BuildingsResult | null {
   if (!buildings.length) return null;
   const fb = new FacadeBuilder();
   const balconies: BalconySpot[] = [];
+  const pots: BalconySpot[] = [];
   const tmp = new THREE.Color();
   const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -290,6 +296,20 @@ export function buildBuildingsGeometry(buildings: Building[], ground: (x: number
                 if (!hasBalcony(seed, col, fl)) continue;
                 const u = (col + 0.5) * cw;
                 balconies.push({ x: p0[0] + tx * u, y: g + fl * FLOOR_H + 0.1, z: p0[1] + tz * u, rot: Math.atan2(n.x, n.z) });
+                if (ihash(seed, col, fl * 8 + 7) < 0.5) {
+                  const uu = u + 0.5;
+                  pots.push({ x: p0[0] + tx * uu + n.x * 0.4, y: g + fl * FLOOR_H + 0.1, z: p0[1] + tz * uu + n.z * 0.4, rot: seed });
+                }
+              }
+              // vasi ai lati dei portoni (stessa scelta dello shader: piano terra, tipo "portone")
+              const t = ihash(seed, col, 1);
+              if (t >= 0.22 && t < 0.45 && ihash(seed, col, 11) < 0.55) {
+                for (const du of [-1.05, 1.05]) {
+                  const uu = (col + 0.5) * cw + du;
+                  if (uu < 0.3 || uu > L - 0.3) continue;
+                  const px = p0[0] + tx * uu + n.x * 0.32, pz = p0[1] + tz * uu + n.z * 0.32;
+                  pots.push({ x: px, y: ground(px, pz) + 0.02, z: pz, rot: seed + du });
+                }
               }
             }
           }
@@ -297,7 +317,22 @@ export function buildBuildingsGeometry(buildings: Building[], ground: (x: number
       }
     }
   }
-  return { geometry: fb.build(), balconies };
+  // fili elettrici: due nastri sottili incrociati lungo una catenaria
+  const wireC = new THREE.Color("#262626");
+  const wtag: [number, number] = [-1000, -1000];
+  for (const [ax, ay, az, bx, by, bz] of wires) {
+    const N = 8, sag = 0.25 + 0.04 * Math.hypot(bx - ax, bz - az);
+    const P = (t: number) => V(ax + (bx - ax) * t, ay + (by - ay) * t - sag * 4 * t * (1 - t), az + (bz - az) * t);
+    const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1;
+    const side = V(-dz / l, 0, dx / l), w = 0.018;
+    for (let i = 0; i < N; i++) {
+      const A = P(i / N), B = P((i + 1) / N);
+      const up = V(0, w, 0), sd = side.clone().multiplyScalar(w);
+      fb.quad(A.clone().sub(up), B.clone().sub(up), B.clone().add(up), A.clone().add(up), side, [wireC, wireC, wireC, wireC], wtag, [0, 0, 0, 0], 1, 0, 1);
+      fb.quad(A.clone().sub(sd), B.clone().sub(sd), B.clone().add(sd), A.clone().add(sd), UP, [wireC, wireC, wireC, wireC], wtag, [0, 0, 0, 0], 1, 0, 1);
+    }
+  }
+  return { geometry: fb.build(), balconies, pots };
 }
 
 /**

@@ -25,7 +25,10 @@ import { createScene, FOG_FAR, FOG_NEAR } from "./world/scene";
 import { detectMobile, loadQuality, PRESETS, QUALITY_ORDER, saveQuality } from "./settings";
 import { breakwaterOutline, buildEnvironment, extendRing, PIER_TOP } from "./world/sea";
 import { TerrainTiles } from "./world/terrain";
-import { balconyRailGeometry, balconySlabGeometry, createRailMaterial, DetailManager } from "./world/details";
+import {
+  balconyRailGeometry, balconySlabGeometry, carGeometry, createRailMaterial, DetailManager, lampGeometry, palmGeometry, pineGeometry,
+  potGeometry, treeGeometry,
+} from "./world/details";
 import { SurfaceIndex } from "./world/surface";
 import type { CityData, Vec2 } from "./world/types";
 
@@ -78,13 +81,24 @@ async function start(): Promise<void> {
   });
   scene.add(terrainTiles.group);
 
-  const chunks = new ChunkManager(loader, { loadRadius: ORBIT ? 900 : 700, unloadMargin: 150, shadows: setup.shadows, ground, facadeDist: preset.facadeDist });
+  const chunks = new ChunkManager(loader, {
+    loadRadius: ORBIT ? 900 : 700, unloadMargin: 150, shadows: setup.shadows, ground, facadeDist: preset.facadeDist,
+    trees: city.trees ?? [], pois: city.pois,
+  });
   scene.add(chunks.group);
   chunks.extraMaterials.push(terrainTiles.material);
 
   // dettagli in istanze: una draw call per tipo
   const details = new DetailManager();
   details.addKind("balcony", [balconySlabGeometry(), balconyRailGeometry()], [new THREE.MeshLambertMaterial({ vertexColors: true }), createRailMaterial()], preset.detailCap, preset.detailRadius, setup.shadows);
+  const lambertVC = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const R = preset.detailRadius;
+  details.addKind("lamp", [lampGeometry()], [lambertVC], 300, R * 1.4, setup.shadows);
+  details.addKind("car", [carGeometry()], [lambertVC], 300, R * 1.6, setup.shadows);
+  details.addKind("pot", [potGeometry()], [lambertVC], preset.detailCap, R * 0.8, false);
+  details.addKind("tree", [treeGeometry()], [lambertVC], 200, 450, setup.shadows);
+  details.addKind("pine", [pineGeometry()], [lambertVC], 100, 450, setup.shadows);
+  details.addKind("palm", [palmGeometry()], [lambertVC], 100, 450, setup.shadows);
   if (!params.has("nodetails")) scene.add(details.group);
   chunks.onChange((c, added) => {
     if (added) details.setChunk(c.ref.key, c.details);
@@ -101,8 +115,13 @@ async function start(): Promise<void> {
   // Collisioni: muri degli edifici dei chunk caricati
   const walls = new CollisionWorld();
   chunks.onChange((c, added) => {
-    if (added) walls.addChunk(c.ref.key, c.data.buildings);
-    else walls.removeChunk(c.ref.key);
+    if (added) {
+      walls.addChunk(c.ref.key, c.data.buildings);
+      walls.addRings(`cars_${c.ref.key}`, c.colliders);
+    } else {
+      walls.removeChunk(c.ref.key);
+      walls.removeChunk(`cars_${c.ref.key}`);
+    }
   });
   walls.addRings("breakwaters", city.lines.filter((l) => l.kind === "breakwater").map(breakwaterOutline));
   const surface = new SurfaceIndex(city, city.sea.map((r) => extendRing(r, city.meta.bounds)));

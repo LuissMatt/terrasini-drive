@@ -1,0 +1,177 @@
+import * as THREE from "three";
+import { rayToEdges } from "./buildings";
+import type { Spot } from "./details";
+import { densify, distToPolyline, KERB_H, NearIndex, roadSurface, roadY, SURF, sidewalkWidth } from "./roads";
+import type { Building, Poi, Ring, Road, Tree, Vec2 } from "./types";
+
+/**
+ * Arredo urbano di un chunk, in posizioni deterministiche (stesse ad ogni caricamento):
+ * lampioni lungo le strade in paese, auto parcheggiate, fili elettrici tra le case affacciate,
+ * alberi e palme. Nessuna dipendenza dal DOM: lo usano anche le prove di guida (auto = ostacoli).
+ */
+export interface ChunkProps {
+  lamp: Spot[];
+  car: Spot[];
+  tree: Spot[];
+  pine: Spot[];
+  palm: Spot[];
+  /** Ingombro delle auto parcheggiate (rettangoli), da aggiungere alle collisioni. */
+  carRings: Ring[];
+  /** Fili elettrici: estremi [x, y, z] sui muri. */
+  wires: [number, number, number, number, number, number][];
+}
+
+/** Numero 0..1 deterministico da due valori. */
+function h2(a: number, b: number): number {
+  const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+const CAR_COLORS = ["#e8e8e4", "#a9adb0", "#a83a30", "#2f5d8c", "#2a2b2d", "#4f6b4a", "#c8b58f", "#d8b13a", "#e8e8e4", "#a9adb0"]
+  .map((c) => new THREE.Color(c));
+export const CAR_LEN = 3.9;
+export const CAR_WID = 1.7;
+
+/** Lati degli edifici in una griglia, per distanze e raggi veloci. */
+class EdgeGrid {
+  private cells = new Map<string, Building[]>();
+  constructor(buildings: Building[], private readonly cs = 30) {
+    for (const b of buildings) {
+      const seen = new Set<string>();
+      for (const p of b.outline) {
+        const k = `${Math.floor(p[0] / cs)}_${Math.floor(p[1] / cs)}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        (this.cells.get(k) ?? this.cells.set(k, []).get(k)!).push(b);
+      }
+    }
+  }
+  near(p: Vec2): Building[] {
+    const ix = Math.floor(p[0] / this.cs), iz = Math.floor(p[1] / this.cs);
+    const out = new Set<Building>();
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const bd of this.cells.get(`${ix + a}_${iz + b}`) ?? []) out.add(bd);
+    return [...out];
+  }
+  /** Distanza dal muro più vicino. */
+  dist(p: Vec2): number {
+    let best = Infinity;
+    for (const b of this.near(p)) best = Math.min(best, distToPolyline(p, [...b.outline, b.outline[0]!]));
+    return best;
+  }
+  /** Primo muro lungo il raggio: distanza ed edificio. */
+  ray(p: Vec2, d: Vec2): { t: number; b: Building | null } {
+    let best = Infinity, hit: Building | null = null;
+    for (const b of this.near(p)) {
+      const t = rayToEdges(p, d, [b.outline]);
+      if (t < best) { best = t; hit = b; }
+    }
+    return { t: best, b: hit };
+  }
+}
+
+export function placeProps(
+  chunk: { cx: number; cz: number; roads: Road[]; buildings: Building[] },
+  chunkSize: number, ground: (x: number, z: number) => number, trees: Tree[], pois: Poi[],
+  /** Edifici dei chunk vicini (le strade al bordo del chunk vedono anche quelli). */
+  neighbourBuildings: Building[] = [],
+): ChunkProps {
+  const out: ChunkProps = { lamp: [], car: [], tree: [], pine: [], palm: [], carRings: [], wires: [] };
+  const allB = [...chunk.buildings, ...neighbourBuildings];
+  const edges = new EdgeGrid(allB);
+  const near = new NearIndex(10);
+  for (const b of allB) for (const p of b.outline) near.add(p);
+  const others = chunk.roads.filter((r) => r.kind !== "footway");
+  const inOther = (p: Vec2, self: Road, margin: number) => others.some((o) => o !== self && distToPolyline(p, o.points) < o.width / 2 + margin);
+  const nearPoi = (p: Vec2) => pois.some((q) => Math.hypot(q.pos[0] - p[0], q.pos[1] - p[1]) < 16);
+
+  for (const r of chunk.roads) {
+    if (r.kind === "footway" || r.kind === "track" || r.kind === "service" || r.kind === "pedestrian") continue;
+    const surf = roadSurface(r);
+    const sw = sidewalkWidth(r, surf);
+    const hw = r.width / 2;
+    const pts = densify(r.points, 2);
+    if (pts.length < 2) continue;
+    const s: number[] = [0];
+    for (let i = 1; i < pts.length; i++) s.push(s[i - 1]! + Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]));
+    const total = s[s.length - 1]!;
+    // punto e direzione a distanza d lungo la strada
+    const at = (d: number): { p: Vec2; dir: Vec2 } => {
+      let i = 1;
+      while (i < s.length - 1 && s[i]! < d) i++;
+      const a = pts[i - 1]!, b = pts[i]!;
+      const t = (d - s[i - 1]!) / Math.max(1e-6, s[i]! - s[i - 1]!);
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      return { p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], dir: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] };
+    };
+    const y0 = roadY(r);
+    const seed = Math.abs(r.id) % 100000;
+
+    // lampioni: ogni ~26 m, lati alterni, solo in paese
+    let side = h2(seed, 1) < 0.5 ? 1 : -1;
+    for (let d = 6 + h2(seed, 2) * 10; d < total - 3; d += 24 + h2(seed, d) * 6, side = -side) {
+      const { p, dir } = at(d);
+      const left: Vec2 = [-dir[1], dir[0]];
+      const off = hw + (sw ? 0.45 : 0.35);
+      const q: Vec2 = [p[0] + left[0] * off * side, p[1] + left[1] * off * side];
+      if (!near.any(q, 14) || inOther(q, r, 0.6) || edges.dist(q) < 0.3) continue;
+      out.lamp.push({ x: q[0], y: ground(q[0], q[1]) + y0 + (sw ? KERB_H : 0), z: q[1], rot: Math.atan2(-left[0] * side, -left[1] * side) });
+    }
+
+    // auto parcheggiate, mezze sul marciapiede come d'uso
+    if ((r.kind === "residential" || r.kind === "unclassified" || r.kind === "tertiary" || r.kind === "secondary") && surf !== SURF.basolato && r.width >= 5.5) {
+      for (let d = 12; d < total - 12; d += 6.5) {
+        if (h2(seed, d * 3.1) > 0.3) continue;
+        const sd = h2(seed, d * 7.7) < 0.5 ? 1 : -1;
+        const { p, dir } = at(d);
+        // solo nei tratti dritti: in curva chi guida taglia verso il bordo
+        const da = at(Math.max(0, d - 7)).dir, db = at(Math.min(total, d + 7)).dir;
+        if (da[0] * dir[0] + da[1] * dir[1] < 0.985 || db[0] * dir[0] + db[1] * dir[1] < 0.985) continue;
+        const left: Vec2 = [-dir[1], dir[0]];
+        const off = (hw - 0.2) * sd;
+        const c: Vec2 = [p[0] + left[0] * off, p[1] + left[1] * off];
+        if (!near.any(c, 12) || nearPoi(c)) continue;
+        const corners: Vec2[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [
+          c[0] + dir[0] * a! * CAR_LEN / 2 + left[0] * b! * CAR_WID / 2,
+          c[1] + dir[1] * a! * CAR_LEN / 2 + left[1] * b! * CAR_WID / 2,
+        ]);
+        // lato interno dell'auto ad almeno 1,6 m dall'asse di ogni strada carrabile
+        const innerC: Vec2 = [c[0] - left[0] * sd * CAR_WID / 2, c[1] - left[1] * sd * CAR_WID / 2];
+        if (others.some((o) => o.drivable && distToPolyline(innerC, o.points) < 1.6)) continue;
+        if (corners.some((q) => inOther(q, r, 0.8)) || edges.dist(c) < CAR_WID / 2 + 0.3 || corners.some((q) => edges.dist(q) < 0.15)) continue;
+        // niente auto dove c'è già un'auto (strade sovrapposte)
+        if (out.car.some((o) => Math.hypot(o.x - c[0], o.z - c[1]) < CAR_LEN + 0.6)) continue;
+        const flip = h2(seed, d) < 0.5 ? 0 : Math.PI;
+        out.car.push({
+          x: c[0], y: ground(c[0], c[1]) + y0, z: c[1], rot: Math.atan2(dir[0], dir[1]) + flip,
+          color: CAR_COLORS[Math.floor(h2(seed, d * 1.3) * CAR_COLORS.length)]!,
+        });
+        out.carRings.push(corners);
+      }
+    }
+
+    // fili elettrici tra case affacciate
+    if (surf !== SURF.dirt) {
+      for (let d = 8 + h2(seed, 5) * 12; d < total - 4; d += 18 + h2(seed, d * 2.3) * 14) {
+        const { p, dir } = at(d);
+        const left: Vec2 = [-dir[1], dir[0]];
+        const L = edges.ray(p, left), R = edges.ray(p, [-left[0], -left[1]]);
+        if (!L.b || !R.b || L.t > 14 || R.t > 14 || L.t < hw || R.t < hw) continue;
+        if (L.b.height < 5 || R.b.height < 5) continue;
+        const a: Vec2 = [p[0] + left[0] * (L.t - 0.05), p[1] + left[1] * (L.t - 0.05)];
+        const b: Vec2 = [p[0] - left[0] * (R.t - 0.05), p[1] - left[1] * (R.t - 0.05)];
+        const ya = ground(a[0], a[1]) + Math.min(L.b.height - 1, 4.6 + h2(seed, d) * 1.2);
+        const yb = ground(b[0], b[1]) + Math.min(R.b.height - 1, 4.6 + h2(seed, d + 1) * 1.2);
+        out.wires.push([a[0], ya, a[1], b[0], yb, b[1]]);
+      }
+    }
+  }
+
+  // alberi del chunk
+  const x0 = chunk.cx * chunkSize, z0 = chunk.cz * chunkSize;
+  for (const t of trees) {
+    if (t.p[0] < x0 || t.p[0] >= x0 + chunkSize || t.p[1] < z0 || t.p[1] >= z0 + chunkSize) continue;
+    const k = h2(t.p[0], t.p[1]);
+    out[t.kind].push({ x: t.p[0], y: ground(t.p[0], t.p[1]) - 0.1, z: t.p[1], rot: k * Math.PI * 2, s: 0.8 + 0.45 * h2(t.p[1], t.p[0]) });
+  }
+  return out;
+}

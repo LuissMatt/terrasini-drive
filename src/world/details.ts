@@ -110,10 +110,13 @@ export class PartsBuilder {
     return this.add(new THREE.CylinderGeometry(rTop, rBot, h, seg), x, y, z, hex);
   }
   add(geo: THREE.BufferGeometry, x: number, y: number, z: number, hex: string, rotX = 0, rotZ = 0): this {
-    let g = geo.index ? geo.toNonIndexed() : geo;
-    if (rotX) g.rotateX(rotX);
-    if (rotZ) g.rotateZ(rotZ);
-    g.translate(x, y, z);
+    return this.place(geo, new THREE.Matrix4().makeRotationZ(rotZ).premultiply(new THREE.Matrix4().makeRotationX(rotX)).setPosition(x, y, z), hex);
+  }
+  /** Geometria trasformata da una matrice qualsiasi. */
+  place(geo: THREE.BufferGeometry, m: THREE.Matrix4, hex: string): this {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    g.applyMatrix4(m);
+    g.computeVertexNormals(); // non indicizzata: normali per faccia (aspetto low-poly)
     const c = new THREE.Color(hex);
     const n = g.getAttribute("position").count;
     const col = new Float32Array(n * 3);
@@ -208,4 +211,86 @@ varying vec2 vRail;`)
 }`);
   };
   return mat;
+}
+
+// ───────────────────────────── Arredo ─────────────────────────────
+
+const M = () => new THREE.Matrix4();
+
+/** Lampione in ghisa con braccio verso +z (la strada) e lanterna. */
+export function lampGeometry(): THREE.BufferGeometry {
+  return new PartsBuilder()
+    .cyl(0.16, 0.2, 0.6, 8, 0, 0.3, 0, "#33403b")
+    .cyl(0.065, 0.08, 4.5, 6, 0, 2.6, 0, "#3a4842")
+    .box(0.07, 0.07, 0.95, 0, 4.75, 0.45, "#3a4842")
+    .cyl(0.05, 0.22, 0.18, 6, 0, 4.66, 0.9, "#2e3934")
+    .cyl(0.16, 0.12, 0.34, 6, 0, 4.4, 0.9, "#f6e7b4")
+    .build();
+}
+
+/** Utilitaria generica: carrozzeria bianca (tinta dall'istanza), vetri scuri, ruote. Guarda verso +z. */
+export function carGeometry(): THREE.BufferGeometry {
+  const b = new PartsBuilder()
+    .box(1.66, 0.62, 3.85, 0, 0.62, 0, "#ffffff")
+    .box(1.5, 0.5, 2.0, 0, 1.17, -0.25, "#3a434b")
+    .box(1.46, 0.06, 1.9, 0, 1.45, -0.25, "#ffffff")
+    .box(1.68, 0.12, 0.08, 0, 0.42, 1.93, "#8b8d8f") // paraurti
+    .box(1.68, 0.12, 0.08, 0, 0.42, -1.93, "#8b8d8f")
+    .box(0.3, 0.12, 0.04, -0.6, 0.72, 1.93, "#fff4d0") // fari
+    .box(0.3, 0.12, 0.04, 0.6, 0.72, 1.93, "#fff4d0")
+    .box(0.3, 0.12, 0.04, -0.6, 0.72, -1.93, "#b83a2e")
+    .box(0.3, 0.12, 0.04, 0.6, 0.72, -1.93, "#b83a2e");
+  for (const [x, z] of [[-0.78, 1.25], [0.78, 1.25], [-0.78, -1.25], [0.78, -1.25]] as const) {
+    b.add(new THREE.CylinderGeometry(0.3, 0.3, 0.2, 8), x, 0.3, z, "#202020", 0, Math.PI / 2);
+  }
+  return b.build();
+}
+
+/** Vaso di terracotta con pianta. */
+export function potGeometry(): THREE.BufferGeometry {
+  return new PartsBuilder()
+    .cyl(0.2, 0.15, 0.38, 8, 0, 0.19, 0, "#b5603a")
+    .add(new THREE.IcosahedronGeometry(0.28, 0), 0, 0.55, 0, "#4f7a3a")
+    .add(new THREE.IcosahedronGeometry(0.18, 0), 0.12, 0.72, 0.05, "#6a9444")
+    .build();
+}
+
+/** Albero a chioma tonda (ficus, carrubo…). */
+export function treeGeometry(): THREE.BufferGeometry {
+  return new PartsBuilder()
+    .cyl(0.16, 0.26, 2.8, 6, 0, 1.4, 0, "#6e5640")
+    .add(new THREE.IcosahedronGeometry(1.9, 0), 0, 3.9, 0, "#4f7334")
+    .add(new THREE.IcosahedronGeometry(1.4, 0), 1.1, 3.4, 0.4, "#5d8240")
+    .add(new THREE.IcosahedronGeometry(1.3, 0), -0.9, 3.6, -0.6, "#56793a")
+    .build();
+}
+
+/** Pino domestico: tronco alto e chioma a ombrello. */
+export function pineGeometry(): THREE.BufferGeometry {
+  return new PartsBuilder()
+    .add(new THREE.CylinderGeometry(0.16, 0.28, 6.4, 6), 0, 3.2, 0, "#7a5c44", 0, 0.06)
+    .place(new THREE.IcosahedronGeometry(3.0, 1), M().makeScale(1, 0.38, 1).setPosition(0.3, 6.9, 0), "#466636")
+    .place(new THREE.IcosahedronGeometry(2.0, 0), M().makeScale(1, 0.45, 1).setPosition(-0.9, 6.5, 0.8), "#52733d")
+    .build();
+}
+
+/** Palma: tronco a segmenti leggermente inclinato e foglie pendenti. */
+export function palmGeometry(): THREE.BufferGeometry {
+  const b = new PartsBuilder();
+  const H = 6.5, n = 5;
+  for (let i = 0; i < n; i++) {
+    const y = (i + 0.5) * (H / n);
+    b.add(new THREE.CylinderGeometry(0.2, 0.24, H / n + 0.02, 7), 0.04 * i * i, y, 0, i % 2 ? "#8c7459" : "#7c6650");
+  }
+  const top = new THREE.Vector3(0.04 * (n - 1) * (n - 1), H, 0);
+  b.add(new THREE.IcosahedronGeometry(0.4, 0), top.x, top.y, top.z, "#6b5a3c");
+  for (let k = 0; k < 9; k++) {
+    const a = (k / 9) * Math.PI * 2 + (k % 2) * 0.2;
+    const droop = 0.45 + (k % 3) * 0.15;
+    // foglia: lama sottile lunga 3,2 m che parte dalla cima e scende
+    const leaf = new THREE.BoxGeometry(0.55, 0.04, 3.2).translate(0, 0, 1.6);
+    const m = M().makeRotationY(a).multiply(M().makeRotationX(droop)).setPosition(top.x, top.y, top.z);
+    b.place(leaf, m, k % 2 ? "#4d7a33" : "#5f8a3a");
+  }
+  return b.build();
 }

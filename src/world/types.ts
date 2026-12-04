@@ -97,6 +97,14 @@ export interface TerrainRef {
   nz: number;
 }
 
+/** Albero: da OSM (natural=tree, tree_row) o piantato dalla pipeline in parchi e piazze. */
+export interface Tree {
+  p: Vec2;
+  kind: "tree" | "pine" | "palm";
+  /** true = posizione da OSM; false = decorativo (parchi e piazze). */
+  osm: boolean;
+}
+
 export interface CityData {
   meta: CityMeta;
   sea: Ring[]; // poligoni del mare
@@ -105,6 +113,7 @@ export interface CityData {
   pois: Poi[];
   graph: { nodes: GraphNode[]; edges: GraphEdge[] };
   chunks: ChunkRef[];
+  trees?: Tree[];
 }
 
 export interface ChunkData {

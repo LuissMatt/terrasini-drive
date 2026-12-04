@@ -15,21 +15,28 @@ import { SurfaceIndex } from "../src/world/surface.ts";
 import type { Building, ChunkData, CityData, Vec2 } from "../src/world/types.ts";
 import { MissionManager, type MissionEvent } from "../src/game/missions.ts";
 import { RoadGraph } from "../src/game/route.ts";
+import { placeProps } from "../src/world/props.ts";
 
 const city = JSON.parse(readFileSync("public/data/city.json", "utf8")) as CityData;
-const walls = new CollisionWorld();
-const buildings: Building[] = [];
-for (const ref of city.chunks) {
-  const c = JSON.parse(readFileSync(`public/data/${ref.file}`, "utf8")) as ChunkData;
-  walls.addChunk(c.key, c.buildings);
-  buildings.push(...c.buildings);
-}
-walls.addRings("breakwaters", city.lines.filter((l) => l.kind === "breakwater").map(breakwaterOutline));
-const surface = new SurfaceIndex(city, city.sea.map((r) => extendRing(r, city.meta.bounds)));
 const tRef = city.meta.terrain;
 const terrain = tRef
   ? Terrain.fromBuffer(tRef, new Uint8Array(readFileSync(`public/data/${tRef.file}`)).buffer)
   : Terrain.flat(city.meta.bounds);
+const walls = new CollisionWorld();
+const buildings: Building[] = [];
+let parkedCars = 0;
+for (const ref of city.chunks) {
+  const c = JSON.parse(readFileSync(`public/data/${ref.file}`, "utf8")) as ChunkData;
+  walls.addChunk(c.key, c.buildings);
+  buildings.push(...c.buildings);
+  // auto parcheggiate: ostacoli come nel gioco
+  const props = placeProps(c, city.meta.chunkSize, terrain.at, city.trees ?? [], city.pois);
+  walls.addRings(`cars_${c.key}`, props.carRings);
+  parkedCars += props.carRings.length;
+}
+console.log(`(auto parcheggiate come ostacoli: ${parkedCars})`);
+walls.addRings("breakwaters", city.lines.filter((l) => l.kind === "breakwater").map(breakwaterOutline));
+const surface = new SurfaceIndex(city, city.sea.map((r) => extendRing(r, city.meta.bounds)));
 surface.setGround(terrain.at, PIER_TOP);
 
 // ── edifici con bbox per il controllo "dentro un edificio"

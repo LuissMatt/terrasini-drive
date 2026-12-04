@@ -25,7 +25,7 @@ const CENTRO_RADIUS = 270;
 export const KERB_H = 0.15;
 
 /** Infittisce una polilinea (segmenti ≤ `max` m) perché il nastro segua il terreno. */
-function densify(pts: Vec2[], max: number): Vec2[] {
+export function densify(pts: Vec2[], max: number): Vec2[] {
   const out: Vec2[] = [pts[0]!];
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1]!, b = pts[i]!;
@@ -36,7 +36,7 @@ function densify(pts: Vec2[], max: number): Vec2[] {
 }
 
 /** Linea parallela a distanza d (positiva = a sinistra della direzione), con mitra limitata. */
-function offsetLine(points: Vec2[], d: number): Vec2[] {
+export function offsetLine(points: Vec2[], d: number): Vec2[] {
   const out: Vec2[] = [];
   for (let i = 0; i < points.length; i++) {
     const p = points[i]!;
@@ -73,7 +73,7 @@ export function roadSurface(r: Road): number {
 }
 
 /** Larghezza del marciapiede (0 = niente): solo strade asfaltate in zona abitata. */
-function sidewalkWidth(r: Road, surf: number): number {
+export function sidewalkWidth(r: Road, surf: number): number {
   if (surf !== SURF.asphalt && surf !== SURF.asphaltLine) return 0;
   if (r.kind === "secondary" || r.kind === "primary" || r.kind === "tertiary") return 1.6;
   if (r.kind === "residential" || r.kind === "unclassified") return 1.2;
@@ -81,7 +81,7 @@ function sidewalkWidth(r: Road, surf: number): number {
 }
 
 /** Punti dei muri degli edifici su una griglia (per sapere se una strada è in zona abitata). */
-class NearIndex {
+export class NearIndex {
   private cells = new Map<number, Vec2[]>();
   constructor(private readonly cs: number) {}
   private k(ix: number, iz: number) { return (ix + 30000) * 60000 + (iz + 30000); }
@@ -100,7 +100,7 @@ class NearIndex {
   }
 }
 
-function distToPolyline(p: Vec2, pts: Vec2[]): number {
+export function distToPolyline(p: Vec2, pts: Vec2[]): number {
   let best = Infinity;
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1]!, b = pts[i]!;

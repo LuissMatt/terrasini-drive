@@ -3,7 +3,8 @@ import { buildBuildingsGeometry, createBuildingMaterial } from "./buildings";
 import type { CityLoader } from "./loader";
 import { buildRoadsGeometry, createRoadMaterial } from "./roads";
 import type { Spot } from "./details";
-import type { ChunkData, ChunkRef } from "./types";
+import { placeProps } from "./props";
+import type { ChunkData, ChunkRef, Poi, Ring, Tree } from "./types";
 
 export interface LoadedChunk {
   ref: ChunkRef;
@@ -11,6 +12,8 @@ export interface LoadedChunk {
   group: THREE.Group;
   /** Dettagli in istanze (balconi, arredo), per tipo. */
   details: Record<string, Spot[]>;
+  /** Ostacoli in più (auto parcheggiate). */
+  colliders: Ring[];
 }
 
 export interface ChunkManagerOptions {
@@ -21,6 +24,9 @@ export interface ChunkManagerOptions {
   shadows: boolean;
   /** Distanza dei dettagli delle facciate (m). */
   facadeDist?: number;
+  /** Alberi della città e POI (per non parcheggiare auto sui punti di consegna). */
+  trees?: Tree[];
+  pois?: Poi[];
   /** Quota del terreno (per appoggiare edifici e strade). */
   ground: (x: number, z: number) => number;
 }
@@ -92,10 +98,12 @@ export class ChunkManager {
   private add(ref: ChunkRef, data: ChunkData): void {
     const group = new THREE.Group();
     group.name = `chunk_${ref.key}`;
-    const details: Record<string, Spot[]> = {};
-    const built = buildBuildingsGeometry(data.buildings, this.opts.ground);
+    const props = placeProps(data, this.loader.city.meta.chunkSize, this.opts.ground, this.opts.trees ?? [], this.opts.pois ?? []);
+    const details: Record<string, Spot[]> = { lamp: props.lamp, car: props.car, tree: props.tree, pine: props.pine, palm: props.palm };
+    const built = buildBuildingsGeometry(data.buildings, this.opts.ground, props.wires);
     if (built) {
-      details.balcony = built.balconies.map((b) => ({ ...b }));
+      details.balcony = built.balconies;
+      details.pot = built.pots;
       const m = new THREE.Mesh(built.geometry, this.buildingMaterial);
       m.name = "buildings";
       m.castShadow = m.receiveShadow = this.opts.shadows;
@@ -108,7 +116,7 @@ export class ChunkManager {
       m.receiveShadow = this.opts.shadows;
       group.add(m);
     }
-    const chunk = { ref, data, group, details };
+    const chunk = { ref, data, group, details, colliders: props.carRings };
     this.loaded.set(ref.key, chunk);
     this.group.add(group);
     for (const fn of this.listeners) fn(chunk, true);
