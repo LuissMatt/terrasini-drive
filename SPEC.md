@@ -213,7 +213,7 @@ Vincoli: solo asset generati da codice o CC0; su mobile almeno 30 fps; preset gr
   ombre sul preset Alto, macchia d'ombra sotto il veicolo su tutti i preset; ombreggiatura (AO) alla base
   dei muri nei colori dei vertici. ✅
 - **6.3 Suolo.** Materiali separati per asfalto (grigio scuro con grana), marciapiedi rialzati con cordolo,
-  basolato nel centro storico, terreno/sterrato; colori ben distinti dagli intonaci. ✅
+  terreno/sterrato (basolato e lastricato rimossi su richiesta: tutte le vie sono in asfalto); colori ben distinti dagli intonaci. ✅
 - **6.4 Facciate.** Muri lunghi divisi in case affiancate (larghezza 6–12 m) con colore, altezza e cornicione
   diversi; finestre con cornice, davanzale e persiane (aperte, chiuse o socchiuse, in modo deterministico);
   balconi in ferro battuto ai piani alti; piano terra con saracinesche, portoni e vetrine; parapetto sui

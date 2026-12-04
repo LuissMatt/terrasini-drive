@@ -171,7 +171,9 @@ export function buildRoadsGeometry(
   for (const r of sorted) {
     const pts = densify(r.points, 3.5);
     if (pts.length < 2) continue;
-    const surf = roadSurface(r);
+    // basolato e lastricato si disegnano come asfalto normale (la classificazione resta per marciapiedi e arredo)
+    const kind = roadSurface(r);
+    const surf = kind === SURF.basolato || kind === SURF.paving ? SURF.asphalt : kind;
     const y = roadY(r);
     const hw = r.width / 2;
     const s: number[] = [0];
