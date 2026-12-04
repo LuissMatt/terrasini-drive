@@ -4,6 +4,8 @@
  *   npm run data:fetch                          → OSM (Overpass) + edifici Overture
  *   npm run data:fetch -- --only osm|overture|dem → una sola fonte (dem = rilievo Copernicus GLO-30)
  *   npm run data:fetch -- --print-query         → stampa la query Overpass (per overpass-turbo.eu)
+ *   npm run data:fetch -- --print-query places  → stampa la query dei nomi di zona (contrade, frazioni…)
+ *   npm run data:fetch -- --only places --file x.json → usa l'export dei nomi di zona scaricato a mano
  *   npm run data:fetch -- --file x.json         → usa un export OSM già scaricato a mano
  *   npm run data:fetch -- --overture-release 2026-11-18.0
  */
@@ -16,6 +18,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const RAW_PATH = join(here, "raw", `${CITY.slug}.osm.json`);
 export const OVERTURE_PATH = join(here, "raw", `${CITY.slug}.overture.geojson`);
 export const DEM_PATH = join(here, "raw", `${CITY.slug}.dem.json`);
+export const PLACES_PATH = join(here, "raw", `${CITY.slug}.places.json`);
 
 const ENDPOINTS = [
   "https://overpass-api.de/api/interpreter",
@@ -57,6 +60,21 @@ out body;
 out skel qt;`;
 }
 
+/**
+ * Nomi di zona (contrade, frazioni, quartieri) in un riquadro più largo della città (~3 km in più per lato):
+ * le contrade ai margini hanno spesso il punto OSM fuori dal riquadro.
+ */
+export function buildPlacesQuery(): string {
+  const pad = 0.03;
+  const { south, west, north, east } = CITY.bbox;
+  const b = `${(south - pad).toFixed(3)},${(west - pad).toFixed(3)},${(north + pad).toFixed(3)},${(east + pad).toFixed(3)}`;
+  return `[out:json][timeout:90][bbox:${b}];
+(
+  nwr["place"~"^(suburb|quarter|neighbourhood|city_block|locality|hamlet|village|isolated_dwelling|farm)$"]["name"];
+);
+out center tags;`;
+}
+
 interface OsmJson { elements: unknown[]; remark?: string }
 
 function validate(text: string): OsmJson {
@@ -65,8 +83,7 @@ function validate(text: string): OsmJson {
   return data as OsmJson;
 }
 
-async function downloadOsm(): Promise<string> {
-  const query = buildQuery();
+async function downloadOsm(query = buildQuery()): Promise<string> {
   let lastErr: unknown;
   for (const url of ENDPOINTS) {
     try {
@@ -109,6 +126,29 @@ async function fetchOsm(file?: string): Promise<void> {
   const data = validate(text);
   writeFileSync(RAW_PATH, text);
   console.log(`✓ OSM: ${data.elements.length} elementi → ${RAW_PATH} (${(statSync(RAW_PATH).size / 1e6).toFixed(2)} MB)`);
+}
+
+async function fetchPlaces(file?: string, required = false): Promise<void> {
+  let text: string;
+  if (file) {
+    text = readFileSync(file, "utf8");
+  } else {
+    try {
+      text = await downloadOsm(buildPlacesQuery());
+    } catch {
+      console.error(
+        "\nNomi di zona: Overpass non raggiungibile.\n" +
+          "Esporta a mano da https://overpass-turbo.eu (Esporta → dati grezzi OSM, JSON) la query di\n" +
+          "  npm run data:fetch -- --print-query places\n" +
+          `e poi: npm run data:fetch -- --only places --file <file scaricato>   (oppure salvalo in ${PLACES_PATH})`,
+      );
+      if (required) process.exitCode = 1;
+      return;
+    }
+  }
+  const data = validate(text);
+  writeFileSync(PLACES_PATH, text);
+  console.log(`✓ Nomi di zona: ${data.elements.length} → ${PLACES_PATH}`);
 }
 
 /** Ultima release Overture pubblicata (dal listing del bucket S3). */
@@ -222,12 +262,13 @@ async function main(): Promise<void> {
     return i >= 0 ? args[i + 1] : undefined;
   };
   if (args.includes("--print-query")) {
-    console.log(buildQuery());
+    console.log(arg("--print-query") === "places" ? buildPlacesQuery() : buildQuery());
     return;
   }
   mkdirSync(dirname(RAW_PATH), { recursive: true });
   const only = arg("--only");
   if (!only || only === "osm") await fetchOsm(arg("--file"));
+  if (!only || only === "places") await fetchPlaces(only === "places" ? arg("--file") : undefined, only === "places");
   if (!only || only === "overture") await fetchOverture(arg("--overture-release"));
   if (!only || only === "dem") await fetchDem();
 }

@@ -19,6 +19,7 @@ import { chunkKey } from "../src/world/types.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const RAW_PATH = join(here, "raw", `${CITY.slug}.osm.json`);
+const PLACES_PATH = join(here, "raw", `${CITY.slug}.places.json`);
 const OVERTURE_PATH = join(here, "raw", `${CITY.slug}.overture.geojson`);
 const OUT_DIR = join(here, "..", "public", "data");
 const CHUNK_DIR = join(OUT_DIR, "chunks");
@@ -1097,6 +1098,21 @@ for (const e of raw.elements) {
   }
   if (!p || places.some((o) => o.name === t.name && o.kind === kind)) continue;
   places.push({ name: t.name, kind, p: roundPt(p) });
+}
+// contrade e frazioni dal file a parte (riquadro più largo), se c'è
+if (existsSync(PLACES_PATH)) {
+  const extra = JSON.parse(readFileSync(PLACES_PATH, "utf8")) as { elements: { type: string; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Tags }[] };
+  for (const e of extra.elements) {
+    const name = e.tags?.name;
+    const ll = e.center ?? (e.lat !== undefined && e.lon !== undefined ? { lat: e.lat, lon: e.lon } : null);
+    if (!name || !ll || places.some((o) => o.name === name)) continue;
+    const p = project(ll.lat, ll.lon);
+    // fino a 1,5 km fuori dalla città: oltre non serve
+    if (p[0] < minX - 1500 || p[0] > maxX + 1500 || p[1] < minZ - 1500 || p[1] > maxZ + 1500) continue;
+    places.push({ name, kind: "place", p: roundPt(p) });
+  }
+} else {
+  console.log(`(nomi di zona: manca ${PLACES_PATH}; npm run data:fetch -- --only places)`);
 }
 console.log(`Zone: ${places.map((z) => `${z.name} (${z.kind})`).join(", ") || "nessuna"}`);
 

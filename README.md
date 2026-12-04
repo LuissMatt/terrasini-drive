@@ -93,6 +93,12 @@ Senza il DEM la città resta piatta.
 **Altre città.** Si cambiano solo `config/city.ts` (bbox, origine) e `config/pois.ts` (luoghi
 curati, abbinati per id OSM).
 
+
+**Nomi di zona (contrade, frazioni).** Una query a parte, su un riquadro ~3 km più largo della città:
+`npm run data:fetch -- --only places`. Se Overpass non risponde, stampa la query con
+`npm run data:fetch -- --print-query places`, eseguila su https://overpass-turbo.eu, esporta i dati grezzi in JSON
+e passali con `npm run data:fetch -- --only places --file <file>`. Poi `npm run data:build`.
+
 ## Grafica e suoni
 
 Tutto è generato nel codice, senza texture né modelli esterni.
