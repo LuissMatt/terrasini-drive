@@ -274,15 +274,42 @@ float stones(vec2 p, vec2 size, out vec2 id) {
   vec3 c;
   vec2 id;
   if (code < 0.5 || code > 5.5) {
-    // asfalto: grigio scuro con grana, rappezzi, bordi più scuri e polverosi
-    c = srgb(vec3(0.37, 0.37, 0.38)) * (0.80 + 0.35 * grain) * (0.85 + 0.3 * blotch);
+    // asfalto scuro: grana, chiazze, bordi polverosi, rattoppi, macchie d'olio, solchi delle ruote
+    float wu = fwidth(u) * 0.8 + 0.001, wv = fwidth(v) * 0.8 + 0.001;
+    float far = smoothstep(0.08, 0.3, max(wu, wv));
+    c = srgb(vec3(0.34, 0.34, 0.355)) * (0.82 + 0.3 * grain) * (0.86 + 0.28 * blotch);
+    // rattoppi: rettangoli di asfalto più nuovo (o più vecchio) con bordo sigillato
+    float side = u < 0.0 ? 0.0 : 1.0;
+    float cell = floor(v / 11.0);
+    float hr = n_hash(vec2(cell * 3.1 + side, hw * 7.0));
+    if (hr < 0.4) {
+      float v0 = cell * 11.0 + 1.0 + n_hash(vec2(cell, 2.0 + side)) * 5.0;
+      float len = 1.4 + n_hash(vec2(cell, 5.0 + side)) * 3.5;
+      float w0 = 0.2 + n_hash(vec2(cell, 9.0 + side)) * hw * 0.5;
+      float w1 = min(hw - 0.15, w0 + 0.9 + n_hash(vec2(cell, 13.0 + side)) * 1.6);
+      float au = abs(u);
+      float inP = band(w0, w1, au, wu) * band(v0, v0 + len, v, wv);
+      float rim = inP * (1.0 - band(w0 + 0.06, w1 - 0.06, au, wu) * band(v0 + 0.06, v0 + len - 0.06, v, wv));
+      vec3 pc = hr < 0.22 ? srgb(vec3(0.28, 0.28, 0.29)) : srgb(vec3(0.41, 0.405, 0.40));
+      c = mix(c, pc * (0.88 + 0.22 * grain), inP * (1.0 - far * 0.6));
+      c = mix(c, srgb(vec3(0.2, 0.2, 0.21)), rim * 0.6 * (1.0 - far));
+    }
+    // macchie d'olio al centro delle corsie
+    float oc = floor(v / 6.0);
+    float lane = hw * 0.5 * (u < 0.0 ? -1.0 : 1.0);
+    vec2 oil = vec2(u - lane - (n_hash(vec2(oc, side + 31.0)) - 0.5) * 0.8, v - (oc + 0.5) * 6.0 - (n_hash(vec2(oc, side + 37.0)) - 0.5) * 3.0);
+    float ol = n_hash(vec2(oc, side + 41.0)) < 0.45 ? smoothstep(0.55, 0.1, length(oil * vec2(1.0, 0.6)) + 0.25 * vnoise(vWP * 4.0)) : 0.0;
+    c *= 1.0 - 0.28 * ol;
+    // solchi delle ruote: un po' più lucidi e scuri
+    float tr = smoothstep(0.45, 0.0, abs(abs(u) - hw * 0.5 + 0.8)) + smoothstep(0.45, 0.0, abs(abs(u) - hw * 0.5 - 0.8));
+    c *= 1.0 - 0.07 * tr * step(2.4, hw);
     float edge = smoothstep(hw - 0.6, hw, abs(u));
-    c = mix(c, srgb(vec3(0.45, 0.42, 0.37)), edge * 0.45);
+    c = mix(c, srgb(vec3(0.40, 0.38, 0.34)), edge * 0.4);
     if (code > 5.5) {
-      float wu = fwidth(u) * 0.8 + 0.001, wv = fwidth(v) * 0.8 + 0.001;
-      float line = band(-0.07, 0.07, u, wu) * band(0.0, 3.0, mod(v, 7.0), wv);
-      line *= 0.55 + 0.45 * vnoise(vWP * 3.0); // vernice consumata
-      c = mix(c, srgb(vec3(0.88, 0.86, 0.80)), line);
+      float wear = 0.6 + 0.4 * vnoise(vWP * 3.0); // vernice consumata
+      float mid = band(-0.07, 0.07, u, wu) * band(0.0, 3.0, mod(v, 7.0), wv);
+      float edgeL = band(hw - 0.42, hw - 0.3, abs(u), wu) * step(3.2, hw);
+      c = mix(c, srgb(vec3(0.90, 0.89, 0.84)), max(mid, edgeL) * wear * (1.0 - far * 0.5));
     }
   } else if (code < 1.5) {
     // basolato di pietra lavica, posato lungo la via
@@ -302,8 +329,12 @@ float stones(vec2 p, vec2 size, out vec2 id) {
     c = mix(srgb(vec3(0.58, 0.55, 0.49)), stone, st);
   } else if (code < 4.5) {
     // marciapiede: mattonelle grigie, cordolo chiaro lungo il bordo della carreggiata
-    float st = stones(vWP, vec2(0.4, 0.4), id);
-    vec3 tile = srgb(vec3(0.66, 0.63, 0.58)) * (0.92 + 0.12 * n_hash(id)) * (0.94 + 0.1 * grain);
+    // mattonelle quadrate allineate alla via, qualcuna più chiara o macchiata
+    float st = stones(vec2(v, u), vec2(0.33, 0.33), id);
+    float th = n_hash(id + 7.0);
+    vec3 tile = srgb(vec3(0.63, 0.61, 0.58)) * (0.9 + 0.14 * n_hash(id)) * (0.94 + 0.1 * grain);
+    if (th > 0.93) tile *= 1.12; else if (th < 0.05) tile *= 0.78;
+    tile *= 0.9 + 0.12 * blotch;
     c = mix(srgb(vec3(0.48, 0.46, 0.42)), tile, st);
     float wu = fwidth(u) * 0.8 + 0.001;
     c = mix(srgb(vec3(0.85, 0.83, 0.78)) * (0.92 + 0.1 * grain), c, smoothstep(0.22 - wu, 0.22 + wu, u));
