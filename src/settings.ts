@@ -26,9 +26,9 @@ export interface QualityPreset {
 }
 
 export const PRESETS: Record<Quality, QualityPreset> = {
-  low: { label: "Basso", maxPixelRatio: 1.5, antialias: true, shadows: false, terrainRadius: 320, groundMetersPerPx: 2.5, facadeDist: 130, detailRadius: 110, detailCap: 400, fogFar: 950 },
-  medium: { label: "Medio", maxPixelRatio: 2, antialias: true, shadows: false, terrainRadius: 420, groundMetersPerPx: 2, facadeDist: 180, detailRadius: 150, detailCap: 800, fogFar: 1300 },
-  high: { label: "Alto", maxPixelRatio: 2, antialias: true, shadows: true, terrainRadius: 520, groundMetersPerPx: 2, facadeDist: 230, detailRadius: 200, detailCap: 1500, fogFar: 1600 },
+  low: { label: "Basso", maxPixelRatio: 1.5, antialias: true, shadows: false, terrainRadius: 320, groundMetersPerPx: 2.5, facadeDist: 250, detailRadius: 110, detailCap: 400, fogFar: 950 },
+  medium: { label: "Medio", maxPixelRatio: 2, antialias: true, shadows: false, terrainRadius: 420, groundMetersPerPx: 2, facadeDist: 400, detailRadius: 150, detailCap: 800, fogFar: 1300 },
+  high: { label: "Alto", maxPixelRatio: 2, antialias: true, shadows: true, terrainRadius: 520, groundMetersPerPx: 2, facadeDist: 600, detailRadius: 200, detailCap: 1500, fogFar: 1600 },
 };
 
 export const QUALITY_ORDER: Quality[] = ["low", "medium", "high"];

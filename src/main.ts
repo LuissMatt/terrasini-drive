@@ -26,6 +26,7 @@ import { detectMobile, loadQuality, PRESETS, QUALITY_ORDER, saveQuality } from "
 import { breakwaterOutline, buildEnvironment, extendRing, PIER_TOP } from "./world/sea";
 import { TerrainTiles } from "./world/terrain";
 import { Skyline } from "./world/skyline";
+import { drawFacadeAtlas, loadFacadeAtlas } from "./world/facadeAtlas";
 import {
   balconyRailGeometry, balconySlabGeometry, carGeometry, createRailMaterial, DetailManager, lampGeometry, palmGeometry, pineGeometry,
   potGeometry, treeGeometry,
@@ -34,6 +35,20 @@ import { SurfaceIndex } from "./world/surface";
 import type { CityData, Vec2 } from "./world/types";
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
+
+function showAtlas(): void {
+  const cv = drawFacadeAtlas();
+  const box = document.createElement("div");
+  box.style.cssText = "position:fixed;inset:0;z-index:50;overflow:auto;background:repeating-conic-gradient(#bbb 0 25%,#ddd 0 50%) 0 0/24px 24px;padding:12px";
+  const a = document.createElement("a");
+  a.textContent = "Scarica atlas.png (2048 × 1024, 8 × 4 campate da 256 px)";
+  a.download = "atlas.png";
+  a.href = cv.toDataURL("image/png");
+  a.style.cssText = "display:inline-block;margin-bottom:8px;padding:8px 12px;background:#fff;border-radius:8px;font:600 15px system-ui";
+  cv.style.cssText = "display:block;max-width:100%";
+  box.append(a, cv);
+  document.body.appendChild(box);
+}
 const loading = document.getElementById("loading")!;
 const params = new URLSearchParams(location.search);
 const ORBIT = params.has("orbit");
@@ -82,9 +97,14 @@ async function start(): Promise<void> {
   });
   scene.add(terrainTiles.group);
 
+  // campate di facciata: atlas provvisorio generato dal codice, sostituito da quello dell'autore se c'è
+  const facadeAtlas: { value: THREE.Texture | null } = { value: null };
+  facadeAtlas.value = loadFacadeAtlas(renderer, "./", (t) => { facadeAtlas.value = t; });
+  // ?atlas: mostra l'atlas provvisorio delle facciate e permette di scaricarlo come modello
+  if (params.has("atlas")) showAtlas();
   const chunks = new ChunkManager(loader, {
     loadRadius: ORBIT ? 900 : 700, unloadMargin: 150, shadows: setup.shadows, ground, facadeDist: preset.facadeDist,
-    trees: city.trees ?? [], pois: city.pois,
+    trees: city.trees ?? [], pois: city.pois, facadeAtlas,
   });
   scene.add(chunks.group);
   chunks.extraMaterials.push(terrainTiles.material);

@@ -136,6 +136,28 @@ al primo tasto o tocco, come vogliono i browser.
 Obiettivi: meno di 150 draw call (in gioco circa 55 su Medio e 90 su Alto, ombre comprese), 60 fps su
 PC e almeno 30 fps su telefono.
 
+## Texture delle facciate
+
+Le facciate sono composte di "campate" (una per colonna e per piano) prese da un texture atlas.
+Quello provvisorio è disegnato dal codice (`src/world/facadeAtlas.ts`); per vederlo e scaricarlo come
+modello apri il gioco con `?atlas`.
+
+**Formato per le tue texture:** `assets/facades/atlas.png`, PNG **RGBA 2048 × 1024**, griglia di
+**8 × 4 riquadri da 256 × 256 px**. Ogni riquadro è una campata larga 3,0 m e alta un piano (3,2 m),
+con il pavimento sul bordo inferiore. Alfa 0 = intonaco (colore e grana li mette il gioco), alfa 1 =
+elemento disegnato. Lascia 4 px trasparenti sul bordo di ogni riquadro.
+
+| Riga | Riquadri (da sinistra) |
+|---|---|
+| 0 piani alti | persiane verdi aperte, chiuse, socchiuse · marroni aperte, chiuse, socchiuse · azzurre aperte, chiuse |
+| 1 piani alti | tapparella a metà, abbassata · finestra moderna · porta-finestra (balcone) persiane verdi, marroni, tapparella · finestrella · finestra con fioriera |
+| 2 piano terra | portone in legno, verde · saracinesca · garage con porticina · finestra con grata · vetrina · portoncino a vetri · garage in legno |
+| 3 negozi | Panificio, Tabacchi, Farmacia, Pescheria, Bar, Alimentari, Macelleria, Ferramenta (insegna nella fascia 2,8–3,1 m) |
+
+Poi `npm run assets:facades`: converte in `public/textures/facades.ktx2` (UASTC con mipmap) con `toktx`
+di [KTX-Software](https://github.com/KhronosGroup/KTX-Software/releases) o `basisu`; senza nessuno dei due
+copia il PNG in `public/textures/facades.png`. Il gioco usa nell'ordine KTX2, PNG e atlas provvisorio.
+
 ## Pubblicazione
 
 La build è un sito statico: basta caricare il contenuto di `dist/` su un qualsiasi hosting statico,

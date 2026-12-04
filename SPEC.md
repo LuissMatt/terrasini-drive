@@ -230,9 +230,9 @@ Si lavora una sotto-fase alla volta, con uno screenshot alla fine di ognuna.
 Vincoli: 30 fps su un iPhone recente con preset Medio; LOD e culling per chunk; solo asset generati da codice,
 CC0 o dell'autore.
 
-- **7.1 Telecamera.** Visuale alta e arretrata, FOV ~65, foschia calda in lontananza; skyline lontano visibile
+- ✅ **7.1 Telecamera.** Visuale alta e arretrata, FOV ~65, foschia calda in lontananza; skyline lontano visibile
   (edifici a basso dettaglio oltre il raggio dei chunk).
-- **7.2 Facciate modulari.** "Campate" da un texture atlas: finestra con persiane, balcone in ferro battuto,
+- ✅ **7.2 Facciate modulari.** "Campate" da un texture atlas: finestra con persiane, balcone in ferro battuto,
   tapparella, negozio con insegna, portone, garage. Ogni edificio sceglie in modo deterministico la sequenza di
   campate, il colore dell'intonaco e i cornicioni. Sulle vie principali il piano terra ha negozi con insegne
   generiche (Panificio, Tabacchi, Farmacia, Pescheria, Bar…). Le texture provvisorie sono generate dal codice;

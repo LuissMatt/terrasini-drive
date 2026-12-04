@@ -24,6 +24,8 @@ export interface ChunkManagerOptions {
   shadows: boolean;
   /** Distanza dei dettagli delle facciate (m). */
   facadeDist?: number;
+  /** Texture delle campate di facciata (uniform condivisa: si può sostituire a caldo). */
+  facadeAtlas?: { value: THREE.Texture | null };
   /** Alberi della città e POI (per non parcheggiare auto sui punti di consegna). */
   trees?: Tree[];
   pois?: Poi[];
@@ -47,7 +49,7 @@ export class ChunkManager {
 
   constructor(private readonly loader: CityLoader, private readonly opts: ChunkManagerOptions) {
     this.group.name = "chunks";
-    this.buildingMaterial = createBuildingMaterial(opts.facadeDist);
+    this.buildingMaterial = createBuildingMaterial(opts.facadeDist, opts.facadeAtlas);
   }
 
   onChange(fn: (c: LoadedChunk, added: boolean) => void): void {
@@ -100,7 +102,7 @@ export class ChunkManager {
     group.name = `chunk_${ref.key}`;
     const props = placeProps(data, this.loader.city.meta.chunkSize, this.opts.ground, this.opts.trees ?? [], this.opts.pois ?? []);
     const details: Record<string, Spot[]> = { lamp: props.lamp, car: props.car, tree: props.tree, pine: props.pine, palm: props.palm };
-    const built = buildBuildingsGeometry(data.buildings, this.opts.ground, props.wires);
+    const built = buildBuildingsGeometry(data.buildings, this.opts.ground, props.wires, data.roads);
     if (built) {
       details.balcony = built.balconies;
       details.pot = built.pots;

@@ -1,8 +1,9 @@
 import earcut from "earcut";
 import * as THREE from "three";
+import { ATLAS } from "./facadeAtlas";
 import { NOISE_GLSL } from "./noise";
 import { color } from "./palette";
-import type { Building, Ring, Vec2 } from "./types";
+import type { Building, Ring, Road, Vec2 } from "./types";
 
 /**
  * Edifici con facciate procedurali.
@@ -41,6 +42,39 @@ export const floorFits = (fl: number, top: number): boolean => fl * FLOOR_H + 2.
 /** Balcone davanti alla finestra (colonna `col`, piano `fl` ≥ 1)? Stessa regola nello shader. */
 export function hasBalcony(seed: number, col: number, fl: number): boolean {
   return fl >= 1 && ihash(seed, col, fl * 8 + 6) < (fl === 1 ? 0.34 : 0.17);
+}
+
+/** Riquadro dell'atlas per il piano terra (stessa regola dello shader). -1 = muro pieno. */
+export function groundTile(seed: number, col: number, main: boolean): number {
+  const r = ihash(seed, col, 1), k = ihash(seed, col, 12);
+  if (main) return r < 0.5 ? 24 + Math.floor(k * 8) : r < 0.62 ? 21 : r < 0.8 ? (k < 0.6 ? 16 : 17) : r < 0.92 ? 18 : 22;
+  return r < 0.25 ? (k < 0.6 ? 16 : 17) : r < 0.45 ? (k < 0.4 ? 18 : k < 0.7 ? 19 : 23) : r < 0.7 ? 20 : r < 0.8 ? 22 : r < 0.86 ? 24 + Math.floor(k * 8) : -1;
+}
+const TILES_GLSL = /* glsl */ `
+float upperTile(float seed, float col, float fl, bool balc) {
+  float style = floor(ih(seed, 0.0, 0.0) * 5.0);   // 0 verdi, 1 marroni, 2 azzurre, 3 tapparelle, 4 moderne
+  if (balc) return style < 0.5 ? 11.0 : style < 1.5 ? 12.0 : style < 2.5 ? 11.0 : 13.0;
+  float r = ih(seed, col, fl * 8.0 + 4.0);
+  float q = ih(seed, col, 17.0);
+  if (q < 0.06) return -1.0;
+  if (q < 0.12) return 14.0;
+  if (q < 0.17 && style < 1.5) return 15.0;
+  if (style < 0.5) return r < 0.4 ? 0.0 : r < 0.75 ? 1.0 : 2.0;
+  if (style < 1.5) return r < 0.4 ? 3.0 : r < 0.75 ? 4.0 : 5.0;
+  if (style < 2.5) return r < 0.5 ? 6.0 : 7.0;
+  if (style < 3.5) return r < 0.6 ? 8.0 : r < 0.85 ? 9.0 : 10.0;
+  return 10.0;
+}
+float groundTile(float seed, float col, bool mainSt) {
+  float r = ih(seed, col, 1.0), k = ih(seed, col, 12.0);
+  if (mainSt) return r < 0.5 ? 24.0 + floor(k * 8.0) : r < 0.62 ? 21.0 : r < 0.8 ? (k < 0.6 ? 16.0 : 17.0) : r < 0.92 ? 18.0 : 22.0;
+  return r < 0.25 ? (k < 0.6 ? 16.0 : 17.0) : r < 0.45 ? (k < 0.4 ? 18.0 : k < 0.7 ? 19.0 : 23.0) : r < 0.7 ? 20.0 : r < 0.8 ? 22.0 : r < 0.86 ? 24.0 + floor(k * 8.0) : -1.0;
+}`;
+
+/** Vie principali: piano terra con negozi. */
+function isMainStreet(r: Road): boolean {
+  if (!r.drivable) return r.kind === "pedestrian";
+  return r.kind === "primary" || r.kind === "secondary" || r.kind === "tertiary" || /^(Corso|Via Roma|Piazza)/.test(r.name ?? "");
 }
 
 /** Intonaci mediterranei (sRGB). */
@@ -180,7 +214,19 @@ export interface BuildingsResult {
 export type Wire = [number, number, number, number, number, number];
 
 /** Tutti gli edifici di un chunk uniti in una sola geometria (una draw call), più i punti dei balconi. */
-export function buildBuildingsGeometry(buildings: Building[], ground: (x: number, z: number) => number = () => 0, wires: Wire[] = []): BuildingsResult | null {
+export function buildBuildingsGeometry(
+  buildings: Building[], ground: (x: number, z: number) => number = () => 0, wires: Wire[] = [], roads: Road[] = [],
+): BuildingsResult | null {
+  const mains = roads.filter(isMainStreet);
+  const onMain = (p: Vec2): boolean => mains.some((r) => {
+    for (let i = 1; i < r.points.length; i++) {
+      const a = r.points[i - 1]!, b = r.points[i]!;
+      const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2));
+      if (Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t) < r.width / 2 + 7) return true;
+    }
+    return false;
+  });
   if (!buildings.length) return null;
   const fb = new FacadeBuilder();
   const balconies: BalconySpot[] = [];
@@ -246,7 +292,8 @@ export function buildBuildingsGeometry(buildings: Building[], ground: (x: number
           const wallTop = top + (parapet ? PARAPET_H : 0);
           const dark = tmp.copy(wall).multiplyScalar(0.55).clone();
           const aoTop = Math.min(top - 0.5, (lo + hi) / 2 + 1.6);
-          const kind = big ? 0 : 1;
+          // tipo: 0 facciata, 2 facciata su via principale (negozi al piano terra), 1 liscia
+          const kind = !big ? 1 : !courtyard && onMain([(p0[0] + p1[0]) / 2 + n.x * 2, (p0[1] + p1[1]) / 2 + n.z * 2]) ? 2 : 0;
           // muro: banda di occlusione alla base, poi pieno fino al parapetto
           const A0 = V(p0[0], y0, p0[1]), B0 = V(p1[0], y0, p1[1]);
           const Am = V(p0[0], aoTop, p0[1]), Bm = V(p1[0], aoTop, p1[1]);
@@ -289,7 +336,7 @@ export function buildBuildingsGeometry(buildings: Building[], ground: (x: number
             if (ihash(seed, 7, 4) < 0.3 && top - g > 6) band(g + FLOOR_H + 0.25, g + FLOOR_H + 0.45, 0.08);
           }
           // balconi
-          if (kind === 0 && !courtyard && L >= 3) {
+          if (kind !== 1 && !courtyard && L >= 3) {
             const { n: ncol, w: cw } = facadeColumns(L);
             for (let col = 0; col < ncol; col++) {
               for (let fl = 1; floorFits(fl, top - g); fl++) {
@@ -302,8 +349,8 @@ export function buildBuildingsGeometry(buildings: Building[], ground: (x: number
                 }
               }
               // vasi ai lati dei portoni (stessa scelta dello shader: piano terra, tipo "portone")
-              const t = ihash(seed, col, 1);
-              if (t >= 0.22 && t < 0.45 && ihash(seed, col, 11) < 0.55) {
+              const t = groundTile(seed, col, kind === 2);
+              if ((t === 16 || t === 17) && ihash(seed, col, 11) < 0.55) {
                 for (const du of [-1.05, 1.05]) {
                   const uu = (col + 0.5) * cw + du;
                   if (uu < 0.3 || uu > L - 0.3) continue;
@@ -339,11 +386,12 @@ export function buildBuildingsGeometry(buildings: Building[], ground: (x: number
  * Materiale degli edifici: Lambert con facciate disegnate nello shader
  * (nessuna texture). Dettagli con bordi sfumati di un pixel e dissolti con la distanza.
  */
-export function createBuildingMaterial(detailDist = 230): THREE.MeshLambertMaterial {
+export function createBuildingMaterial(detailDist = 400, atlas: { value: THREE.Texture | null } = { value: null }): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   const F = FLOOR_H.toFixed(1);
   const D1 = detailDist.toFixed(1), D0 = (detailDist * 0.55).toFixed(1);
   mat.onBeforeCompile = (sh) => {
+    sh.uniforms.tFacade = atlas;
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", `#include <common>
 attribute vec2 aTag;
@@ -363,8 +411,10 @@ varying vec3 vWPos;
 varying vec3 vNrm;
 varying vec2 vTagV;
 varying vec4 vFac;
+uniform sampler2D tFacade;
 ${NOISE_GLSL}
 ${IHASH_GLSL}
+${TILES_GLSL}
 vec3 srgb(vec3 c) { return pow(c, vec3(2.2)); }
 // rettangolo centrato: |x| < hx, y tra y0 e y1
 float rect(float x, float hx, float y, float y0, float y1, float wu, float wy) {
@@ -390,93 +440,28 @@ float slats(float y, float period, float wy) {
     c *= 0.93 + 0.12 * grain;
     c *= 0.93 + 0.12 * fbm2(p * 0.3);
     float kind = vFac.w;
-    if (kind < 0.5 && y > -0.5 && top > 2.5 && dist < ${D1}) {
+    if (kind != 1.0 && y > -0.5 && top > 2.5 && dist < ${D1}) {
+      // campate dall'atlas: una per colonna e per piano, larga ${ATLAS.bayWidth} m, centrata nella colonna
       float fade = 1.0 - smoothstep(${D0}, ${D1}, dist);
       float u = vFac.x, L = vFac.y, seed = vFac.z;
       float ncol = max(1.0, floor(L / 3.0));
       float cw = L / ncol;
       float col = clamp(floor(u / cw), 0.0, ncol - 1.0);
-      float cx = u - (col + 0.5) * cw;              // metri dal centro della colonna
+      float cx = u - (col + 0.5) * cw;
       float fl = floor(y / ${F});
       float fy = y - fl * ${F};
-      float wu = fwidth(u) * 0.8 + 1e-4, wy = fwidth(y) * 0.8 + 1e-4;
-      // colori della casa
-      float hs = ih(seed, 0.0, 0.0);
-      vec3 shutter = hs < 0.4 ? srgb(vec3(0.25, 0.42, 0.30)) : hs < 0.65 ? srgb(vec3(0.42, 0.29, 0.19)) : hs < 0.85 ? srgb(vec3(0.25, 0.42, 0.44)) : srgb(vec3(0.80, 0.78, 0.72));
-      vec3 frameC = mix(c, srgb(vec3(0.93, 0.91, 0.86)), 0.6);
-      vec3 glass = srgb(vec3(0.10, 0.12, 0.14)) + srgb(vec3(0.20, 0.24, 0.28)) * smoothstep(0.4, 2.6, fy) * 0.5;
-      vec3 outC = c;
-      if (fl < 0.5) {
-        // zoccolo in pietra su alcune case
-        if (ih(seed, 0.0, 2.0) > 0.55) outC = mix(outC, srgb(vec3(0.62, 0.58, 0.52)) * (0.9 + 0.15 * grain), band(-1.0, 0.85, y, wy));
-        float t = ih(seed, col, 1.0);
-        float hw = min(cw * 0.5 - 0.25, 1.2);
-        if (t < 0.22) {
-          // saracinesca: metallo grigio a stecche, cornice in pietra
-          float fr = rect(cx, hw + 0.14, fy, 0.0, 2.64, wu, wy);
-          float sh = rect(cx, hw, fy, 0.0, 2.5, wu, wy);
-          vec3 metal = srgb(vec3(0.56, 0.57, 0.56)) * slats(fy, 0.09, wy) * (0.9 + 0.15 * vnoise(p * 3.0));
-          outC = mix(outC, frameC, fr * 0.8);
-          outC = mix(outC, metal, sh);
-        } else if (t < 0.45) {
-          // portone in legno a due ante con cornice
-          float fr = rect(cx, 0.8, fy, 0.0, 2.85, wu, wy);
-          float dr = rect(cx, 0.65, fy, 0.0, 2.7, wu, wy);
-          vec3 wood = (ih(seed, col, 9.0) < 0.5 ? srgb(vec3(0.36, 0.22, 0.13)) : srgb(vec3(0.22, 0.30, 0.25))) * (0.85 + 0.25 * vnoise(vec2(cx * 2.0, fy * 25.0)));
-          float panel = 1.0 - 0.25 * (band(-0.03, 0.03, cx, wu) + band(0.08, 0.12, abs(abs(cx) - 0.33), wu) * band(0.3, 2.4, fy, wy) * 0.5);
-          outC = mix(outC, frameC, fr * 0.9);
-          outC = mix(outC, wood * panel, dr);
-        } else if (t < 0.62) {
-          // vetrina con insegna
-          float fr = rect(cx, hw + 0.08, fy, 0.3, 2.68, wu, wy);
-          float gl = rect(cx, hw, fy, 0.38, 2.6, wu, wy);
-          vec3 shop = srgb(vec3(0.16, 0.19, 0.21)) + srgb(vec3(0.35, 0.33, 0.28)) * (0.3 + 0.3 * vnoise(vec2(cx * 1.5, fy * 0.7)));
-          outC = mix(outC, srgb(vec3(0.20, 0.20, 0.21)), fr);
-          outC = mix(outC, shop, gl);
-          float hs2 = ih(seed, col, 10.0);
-          if (hs2 < 0.6) {
-            vec3 sign = hs2 < 0.2 ? srgb(vec3(0.70, 0.18, 0.14)) : hs2 < 0.4 ? srgb(vec3(0.16, 0.36, 0.58)) : srgb(vec3(0.20, 0.45, 0.25));
-            outC = mix(outC, sign, rect(cx, hw, fy, 2.78, 3.08, wu, wy));
-          }
-        } else if (t < 0.86) {
-          // finestrella con grata
-          float fr = rect(cx, 0.62, fy, 0.88, 2.32, wu, wy);
-          float gl = rect(cx, 0.5, fy, 1.0, 2.2, wu, wy);
-          float bars = (1.0 - smoothstep(0.02, 0.02 + wu, abs(fract(cx / 0.18 + 0.5) - 0.5) * 0.18)) * (1.0 - smoothstep(0.3, 0.8, wu / 0.18));
-          outC = mix(outC, frameC, fr * 0.85);
-          outC = mix(outC, mix(glass, srgb(vec3(0.12, 0.12, 0.12)), bars * 0.8), gl);
-        }
-      } else if (fl * ${F} + 2.6 < top - 0.4) {
-        // piani alti: finestre (o porte-finestre sui balconi) con cornice, davanzale e persiane
-        bool balc = ih(seed, col, fl * 8.0 + 6.0) < (fl < 1.5 ? 0.34 : 0.17);
-        float y0 = balc ? 0.1 : 0.95, y1 = 2.55, hw = 0.55;
-        if (ih(seed, 0.0, 3.0) > 0.25) outC = mix(outC, frameC, rect(cx, hw + 0.13, fy, y0 - (balc ? 0.0 : 0.13), y1 + 0.13, wu, wy));
-        if (!balc) outC = mix(outC, srgb(vec3(0.88, 0.86, 0.80)), rect(cx, hw + 0.2, fy, y0 - 0.14, y0, wu, wy));
-        float st = ih(seed, col, fl * 8.0 + 4.0);       // 0 aperta, 1 chiusa, 2 socchiusa
-        float state = st < 0.38 ? 0.0 : st < 0.72 ? 1.0 : 2.0;
-        float open = rect(cx, hw, fy, y0, y1, wu, wy);
-        vec3 inside = glass;
-        // telaio bianco a croce
-        inside = mix(inside, srgb(vec3(0.85, 0.84, 0.80)), clamp(band(-0.03, 0.03, cx, wu) + band(y1 - 0.62, y1 - 0.57, fy, wy), 0.0, 1.0) * 0.8);
-        vec3 leaf = shutter * slats(fy, 0.075, wy) * (0.9 + 0.12 * grain);
-        if (state > 0.5) {
-          float closedPart = state > 1.5 ? step(cx, 0.0) : 1.0;   // socchiusa: un'anta chiusa
-          float split = band(-0.015, 0.015, cx, wu);
-          inside = mix(inside, leaf * (1.0 - 0.4 * split), closedPart);
-        }
-        outC = mix(outC, inside, open);
-        // ante aperte appoggiate al muro ai lati
-        float leftLeaf = rect(cx + hw + 0.3, 0.28, fy, y0, y1, wu, wy);
-        float rightLeaf = rect(cx - hw - 0.3, 0.28, fy, y0, y1, wu, wy);
-        float side = state < 0.5 ? leftLeaf + rightLeaf : state > 1.5 ? rightLeaf : 0.0;
-        outC = mix(outC, leaf * 0.92, clamp(side, 0.0, 1.0));
-        // colature sotto il davanzale
-        if (!balc) {
-          float streak = band(-0.45, 0.45, cx, wu) * smoothstep(0.0, 0.95, fy) * (1.0 - step(0.95, fy));
-          outC *= 1.0 - 0.10 * streak * vnoise(vec2(cx * 7.0, y * 0.9));
-        }
+      float tile = -1.0;
+      if (fl < 0.5) tile = groundTile(seed, col, kind > 1.5);
+      else if (fl * ${F} + 2.6 < top - 0.4) tile = upperTile(seed, col, fl, ih(seed, col, fl * 8.0 + 6.0) < (fl < 1.5 ? 0.34 : 0.17));
+      float tx = cx / ${ATLAS.bayWidth.toFixed(1)} + 0.5, ty = fy / ${F};
+      if (tile >= 0.0 && tx > 0.0 && tx < 1.0) {
+        float tc = mod(tile, ${ATLAS.cols}.0), tr = floor(tile / ${ATLAS.cols}.0);
+        vec2 uv = vec2((tc + tx) / ${ATLAS.cols}.0, (${ATLAS.rows - 1}.0 - tr + ty) / ${ATLAS.rows}.0);
+        // derivate da coordinate continue (niente cuciture tra campate nei mipmap)
+        vec2 cont = vec2(u / ${ATLAS.bayWidth.toFixed(1)} / ${ATLAS.cols}.0, y / ${F} / ${ATLAS.rows}.0);
+        vec4 tex = textureGrad(tFacade, uv, dFdx(cont), dFdy(cont));
+        c = mix(c, tex.rgb * (0.94 + 0.1 * grain), tex.a * fade);
       }
-      c = mix(c, outC, fade);
     }
     // sporco in basso: umidità e schizzi
     float dirt = (1.0 - smoothstep(0.0, 1.6 + 1.2 * fbm2(p * 0.6), y)) * (0.35 + 0.25 * vnoise(p * 2.0));

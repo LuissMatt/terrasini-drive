@@ -9,7 +9,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test:drive": "tsx scripts/sim-drive.ts"
+    "test:drive": "tsx scripts/sim-drive.ts",
+    "assets:facades": "tsx pipeline/facades.ts"
   },
   "dependencies": {
     "three": "^0.187.0"
