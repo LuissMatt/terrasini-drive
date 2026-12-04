@@ -223,7 +223,7 @@ Vincoli: solo asset generati da codice o CC0; su mobile almeno 30 fps; preset gr
   perpendicolari a quel lato, ogni 6–12 m (larghezze dal seed dell'id); ogni casa ha 2–4 piani
   (o `building:levels` del blocco), colore e cornicione propri (`part: 1`, il gioco non la ridivide).
   Non si dividono i blocchi con cortili né quelli che contengono già edifici singoli OSM
-  (house/apartments/…); il report stampa i conteggi. Il controllo degli archi non percorribili usa la
+  (house/apartments/…); il report stampa i conteggi. Se i pezzi non coprono esattamente l'area del blocco (±1%) il blocco resta intero. Il controllo degli archi non percorribili usa la
   sagoma originale del blocco. ✅
 - **6.5 Arredo.** Lampioni, auto parcheggiate, vasi, fili elettrici tra le case, qualche albero e palma da
   OSM; tutto con `InstancedMesh`. ✅ (In OSM ci sono solo 2 alberi e 2 filari: si aggiungono alberi

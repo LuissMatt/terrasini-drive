@@ -600,7 +600,7 @@ let blockedEdges = 0;
 // con linee perpendicolari al lato su strada, ogni 6–12 m (larghezze deterministiche dal seed dell'id).
 // Ogni casa ha 2–4 piani (o building:levels del blocco), colore e cornicione propri.
 // Se dentro il blocco OSM ha già edifici singoli (house/apartments/...), si usano quelli e non si divide.
-const splitStats = { blocks: 0, houses: 0, terrace: 0, skippedSingles: 0, skippedHoles: 0 };
+const splitStats = { blocks: 0, houses: 0, terrace: 0, skippedSingles: 0, skippedHoles: 0, skippedArea: 0, lostArea: 0 };
 {
   const SINGLE = new Set(["house", "apartments", "detached", "semidetached_house", "residential"]);
   const singles = buildings.filter((b) => SINGLE.has(buildingTags.get(b)?.building ?? "")).map((b) => ({ b, c: centroid(b.outline) }));
@@ -677,11 +677,11 @@ const splitStats = { blocks: 0, houses: 0, terrace: 0, skippedSingles: 0, skippe
     const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
     const tx = (c[0] - a[0]) / len, tz = (c[1] - a[1]) / len;
     // estensione del poligono lungo il lato (s) e in profondità (d, verso l'interno)
-    let s0 = Infinity, s1 = -Infinity, d1 = 0;
+    let s0 = Infinity, s1 = -Infinity, d0 = 0, d1 = 0;
     for (const p of ring) {
       const s = (p[0] - a[0]) * tx + (p[1] - a[1]) * tz;
       const d = -((p[0] - a[0]) * tz - (p[1] - a[1]) * tx);
-      s0 = Math.min(s0, s); s1 = Math.max(s1, s); d1 = Math.max(d1, d);
+      s0 = Math.min(s0, s); s1 = Math.max(s1, s); d0 = Math.min(d0, d); d1 = Math.max(d1, d);
     }
     const ws = widths(s1 - s0, hash(b.id, 1));
     if (ws.length < 2) { out.push(b); continue; }
@@ -690,11 +690,12 @@ const splitStats = { blocks: 0, houses: 0, terrace: 0, skippedSingles: 0, skippe
     const pad = 2;
     const parentLevels = parseMeters(t?.["building:levels"]);
     const parentHeight = parseMeters(t?.height);
-    let s = s0, made = 0;
+    const pieces: Building[] = [];
+    let s = s0, cutArea = 0;
     for (let k = 0; k < ws.length; k++) {
       const sa = k === 0 ? s0 - pad : s, sb = k === ws.length - 1 ? s1 + pad : s + ws[k]!;
       s += ws[k]!;
-      const strip = turfPolygon([[P(sa, -pad), P(sb, -pad), P(sb, d1 + pad), P(sa, d1 + pad), P(sa, -pad)]]);
+      const strip = turfPolygon([[P(sa, d0 - pad), P(sb, d0 - pad), P(sb, d1 + pad), P(sa, d1 + pad), P(sa, d0 - pad)]]);
       const cut = intersect(featureCollection([shape, strip]));
       if (!cut) continue;
       const polys = cut.geometry.type === "Polygon" ? [cut.geometry.coordinates] : cut.geometry.coordinates;
@@ -704,8 +705,9 @@ const splitStats = { blocks: 0, houses: 0, terrace: 0, skippedSingles: 0, skippe
         const id = hash(b.id, 2 + k * 16 + j);
         const levels = parentLevels ?? 2 + Math.floor(rand01(id, 5) * 3);
         const height = parentLevels || !parentHeight ? levels * 3.2 + 0.4 : parentHeight;
+        cutArea += Math.abs(signedArea(outer));
         const n = normalizePoly({ outer, holes: [] });
-        out.push({
+        pieces.push({
           id,
           outline: n.outer,
           height: r1(height),
@@ -715,10 +717,14 @@ const splitStats = { blocks: 0, houses: 0, terrace: 0, skippedSingles: 0, skippe
           source: b.source,
           part: 1,
         });
-        made++;
       }
     }
-    if (!made) { out.push(b); continue; }
+    // la suddivisione deve coprire tutto il blocco: se manca anche un pezzo, si tiene il blocco intero
+    const area = Math.abs(signedArea(ring));
+    splitStats.lostArea = Math.max(splitStats.lostArea, 1 - cutArea / area);
+    if (pieces.length < 2 || Math.abs(cutArea - area) > area * 0.01) { splitStats.skippedArea++; out.push(b); continue; }
+    out.push(...pieces);
+    const made = pieces.length;
     splitStats.blocks++;
     splitStats.houses += made;
     if (terrace) splitStats.terrace++;
@@ -1311,7 +1317,7 @@ console.log(`Edifici: ${buildings.length} — OSM ${buildings.filter((b) => b.so
 if (overtureStats.total) {
   console.log(`  Overture ${overtureStats.release}: ${overtureStats.total} totali, ${overtureStats.osmSource} già OSM; scartati: < 15 m² ${overtureStats.small}, in piazza ${overtureStats.inSquare}, sovrapposti a OSM ${overtureStats.overlapOsm}, su strada ${overtureStats.onRoad}`);
 }
-console.log(`  case affiancate: ${splitStats.blocks} blocchi divisi (di cui terrace ${splitStats.terrace}) in ${splitStats.houses} case; non divisi: ${splitStats.skippedSingles} con edifici singoli OSM dentro, ${splitStats.skippedHoles} con cortili`);
+console.log(`  case affiancate: ${splitStats.blocks} blocchi divisi (di cui terrace ${splitStats.terrace}) in ${splitStats.houses} case; non divisi: ${splitStats.skippedSingles} con edifici singoli OSM dentro, ${splitStats.skippedHoles} con cortili, ${splitStats.skippedArea} con taglio incompleto`);
 console.log(`  tipi: ${count(buildings.map((b) => b.kind))}`);
 console.log(`  altezza OSM da: height ${heightSource.height}, building:levels ${heightSource.levels}, default ${heightSource.default}`);
 console.log(`Strade: ${roads.length} way, ${km(roads)} km totali, ${km(roads.filter((r) => r.drivable))} km guidabili`);
