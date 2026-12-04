@@ -2,7 +2,7 @@
  * Scarica i dati grezzi della città.
  *
  *   npm run data:fetch                          → OSM (Overpass) + edifici Overture
- *   npm run data:fetch -- --only osm|overture   → una sola fonte
+ *   npm run data:fetch -- --only osm|overture|dem → una sola fonte (dem = rilievo Copernicus GLO-30)
  *   npm run data:fetch -- --print-query         → stampa la query Overpass (per overpass-turbo.eu)
  *   npm run data:fetch -- --file x.json         → usa un export OSM già scaricato a mano
  *   npm run data:fetch -- --overture-release 2026-11-18.0
@@ -15,6 +15,7 @@ import { CITY } from "../config/city.ts";
 const here = dirname(fileURLToPath(import.meta.url));
 export const RAW_PATH = join(here, "raw", `${CITY.slug}.osm.json`);
 export const OVERTURE_PATH = join(here, "raw", `${CITY.slug}.overture.geojson`);
+export const DEM_PATH = join(here, "raw", `${CITY.slug}.dem.json`);
 
 const ENDPOINTS = [
   "https://overpass-api.de/api/interpreter",
@@ -147,6 +148,69 @@ async function fetchOverture(release?: string): Promise<void> {
   }
 }
 
+/** Formato salvato del rilievo: griglia di quote (m sul livello del mare) in coordinate geografiche. */
+export interface DemRaw {
+  source: string;
+  /** Centro del pixel [0,0] e passo in gradi (le righe vanno da nord a sud). */
+  lon0: number;
+  lat0: number;
+  dLon: number;
+  dLat: number;
+  width: number;
+  height: number;
+  values: number[];
+}
+
+/**
+ * Rilievo da Copernicus DEM GLO-30 (risoluzione ~30 m, quote sul geoide ≈ livello del mare).
+ * Le tessere sono GeoTIFF "cloud optimized" su un bucket pubblico: si legge solo la finestra della bbox.
+ */
+async function fetchDem(): Promise<void> {
+  const { fromUrl } = await import("geotiff");
+  const { south, west, north, east } = CITY.bbox;
+  const pad = 0.004; // ~400 m di margine attorno alla bbox
+  const lat = Math.floor(south), lon = Math.floor(west);
+  if (Math.floor(north + pad) !== lat || Math.floor(east + pad) !== lon) {
+    throw new Error("La bbox attraversa più tessere DEM da 1°: non gestito (servirebbe unirle).");
+  }
+  const tile = `Copernicus_DSM_COG_10_N${String(lat).padStart(2, "0")}_00_E${String(lon).padStart(3, "0")}_00_DEM`;
+  const url = `https://copernicus-dem-30m.s3.amazonaws.com/${tile}/${tile}.tif`;
+  console.log(`DEM: leggo la finestra da ${url}`);
+  try {
+    const tiff = await fromUrl(url);
+    const img = await tiff.getImage();
+    const [ox, oy] = img.getOrigin() as [number, number];
+    const [rx, ry] = img.getResolution() as [number, number]; // ry < 0
+    const W = img.getWidth(), H = img.getHeight();
+    const x0 = Math.max(0, Math.floor((west - pad - ox) / rx));
+    const x1 = Math.min(W, Math.ceil((east + pad - ox) / rx));
+    const y0 = Math.max(0, Math.floor((north + pad - oy) / ry));
+    const y1 = Math.min(H, Math.ceil((south - pad - oy) / ry));
+    const rasters = await img.readRasters({ window: [x0, y0, x1, y1], samples: [0] });
+    const band = rasters[0] as unknown as ArrayLike<number>;
+    const raw: DemRaw = {
+      source: tile,
+      lon0: ox + (x0 + 0.5) * rx,
+      lat0: oy + (y0 + 0.5) * ry,
+      dLon: rx,
+      dLat: ry,
+      width: x1 - x0,
+      height: y1 - y0,
+      values: Array.from(band, (v) => Math.round(v * 100) / 100),
+    };
+    writeFileSync(DEM_PATH, JSON.stringify(raw));
+    const vals = raw.values.filter((v) => v > -100);
+    console.log(`DEM: ${raw.width}×${raw.height} pixel, quote ${Math.min(...vals).toFixed(1)}…${Math.max(...vals).toFixed(1)} m → ${DEM_PATH}`);
+  } catch (err) {
+    console.error(
+      `Download del DEM non riuscito (${(err as Error).message}).\n` +
+        `Puoi scaricare a mano la tessera ${tile}.tif da https://copernicus-dem-30m.s3.amazonaws.com/ ` +
+        "(vedi https://registry.opendata.aws/copernicus-dem/) e riprovare.",
+    );
+    process.exitCode = 1;
+  }
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const arg = (name: string): string | undefined => {
@@ -161,6 +225,7 @@ async function main(): Promise<void> {
   const only = arg("--only");
   if (!only || only === "osm") await fetchOsm(arg("--file"));
   if (!only || only === "overture") await fetchOverture(arg("--overture-release"));
+  if (!only || only === "dem") await fetchDem();
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

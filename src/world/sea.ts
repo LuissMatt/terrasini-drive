@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { GeometryBuilder, ribbonOutline } from "./geom";
-import { AREA_COLORS, AREA_LAYER, COLORS, color } from "./palette";
+import { COLORS, color } from "./palette";
 import type { CityData, Line, Ring } from "./types";
 
 /** Di quanto si prolungano verso l'esterno, oltre il bbox, il mare e il terreno. */
@@ -44,8 +44,11 @@ export function extendRing(r: Ring, b: CityData["meta"]["bounds"]): Ring {
   ]);
 }
 
-/** Altezza dei pontili: bassa, così il veicolo ci sale senza "affondare". */
-const PIER_HEIGHT = 0.12;
+/** Quota del piano dei moli e pontili (m sul mare): appena sopra la battigia del terreno. */
+export const PIER_TOP = 0.7;
+const BREAKWATER_TOP = 2.6;
+/** I moli partono dal fondale, così non si vede il vuoto sotto. */
+const PIER_BOTTOM = -3;
 
 /** Contorno di un molo/frangiflutti lineare. */
 export function breakwaterOutline(l: Line): Ring {
@@ -57,26 +60,15 @@ export interface Environment {
   update(dt: number): void;
 }
 
-/** Terreno, mare, aree (spiagge, parchi, piazze…), moli e scogliere. Pochi oggetti: non vanno a chunk. */
+/** Mare, moli e frangiflutti (il suolo, con aree e scogliere, è in terrain.ts). Pochi oggetti: non vanno a chunk. */
 export function buildEnvironment(city: CityData): Environment {
   const group = new THREE.Group();
   group.name = "environment";
   const b = city.meta.bounds;
 
-  // Terreno: un grande piano, spinto "indietro" nel depth buffer per stare sotto mare e aree
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(b.maxX - b.minX + EXTEND * 2, b.maxZ - b.minZ + EXTEND * 2).rotateX(-Math.PI / 2),
-    new THREE.MeshLambertMaterial({ color: COLORS.ground, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }),
-  );
-  ground.position.set((b.minX + b.maxX) / 2, 0, (b.minZ + b.maxZ) / 2);
-  ground.receiveShadow = true;
-  ground.name = "ground";
-  group.add(ground);
-
   // Mare
   const seaB = new GeometryBuilder(true);
   for (const r of city.sea) seaB.flatPolygon(extendRing(r, b), undefined, SEA_Y, color("#ffffff"), 60);
-  for (const a of city.areas) if (a.kind === "water") seaB.flatPolygon(a.outline, a.holes, SEA_Y + 0.03, color("#ffffff"), 60);
   const tex = waveTexture();
   const seaMat = new THREE.MeshLambertMaterial({
     color: COLORS.sea, map: tex, emissive: COLORS.seaDeep, emissiveIntensity: 0.25,
@@ -87,29 +79,15 @@ export function buildEnvironment(city: CityData): Environment {
   sea.receiveShadow = true;
   group.add(sea);
 
-  // Aree a terra
-  const areaB = new GeometryBuilder();
-  const areas = city.areas.filter((a) => AREA_COLORS[a.kind] && a.kind !== "water")
-    .sort((x, y) => (AREA_LAYER[x.kind] ?? 0) - (AREA_LAYER[y.kind] ?? 0));
-  for (const a of areas) {
-    areaB.flatPolygon(a.outline, a.holes, 0.03 + (AREA_LAYER[a.kind] ?? 0) * 0.004, color(AREA_COLORS[a.kind]!));
-  }
-  // Scogliere: fascia di roccia sul terreno
-  for (const l of city.lines) if (l.kind === "cliff") areaB.ribbon(l.points, 3, 0.05, color(COLORS.cliff));
-  const areaMesh = new THREE.Mesh(areaB.build(), new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
-  areaMesh.name = "areas";
-  areaMesh.receiveShadow = true;
-  group.add(areaMesh);
-
   // Moli e frangiflutti: blocchi bassi estrusi
   const pierB = new GeometryBuilder();
   const pierCol = color(COLORS.pier);
   const pierSide = pierCol.clone().multiplyScalar(0.75);
   // moli e pontili: piani bassi su cui si può guidare; frangiflutti: muri alti (con collisione)
-  for (const a of city.areas) if (a.kind === "pier") pierB.prism(a.outline, a.holes, 0, PIER_HEIGHT, pierCol, pierCol, pierSide);
+  for (const a of city.areas) if (a.kind === "pier") pierB.prism(a.outline, a.holes, PIER_BOTTOM, PIER_TOP, pierCol, pierCol, pierSide);
   for (const l of city.lines) {
     if (l.kind === "cliff" || l.points.length < 2) continue;
-    pierB.prism(breakwaterOutline(l), undefined, 0, l.kind === "breakwater" ? 2 : PIER_HEIGHT, pierCol, pierCol, pierSide);
+    pierB.prism(breakwaterOutline(l), undefined, PIER_BOTTOM, l.kind === "breakwater" ? BREAKWATER_TOP : PIER_TOP, pierCol, pierCol, pierSide);
   }
   if (pierB.triangleCount) {
     const piers = new THREE.Mesh(pierB.build(), new THREE.MeshLambertMaterial({ vertexColors: true }));

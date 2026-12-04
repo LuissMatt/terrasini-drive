@@ -22,7 +22,8 @@ import { ChunkManager } from "./world/chunks";
 import { CityLoader } from "./world/loader";
 import { buildPoiMarkers, updatePoiMarkers } from "./world/poiMarkers";
 import { createScene, FOG_FAR, FOG_NEAR } from "./world/scene";
-import { breakwaterOutline, buildEnvironment, extendRing } from "./world/sea";
+import { breakwaterOutline, buildEnvironment, extendRing, PIER_TOP } from "./world/sea";
+import { TerrainTiles } from "./world/terrain";
 import { SurfaceIndex } from "./world/surface";
 import type { CityData, Vec2 } from "./world/types";
 
@@ -58,11 +59,22 @@ async function start(): Promise<void> {
   const setup = createScene(canvas, { shadows: params.has("noshadows") ? false : undefined });
   const { renderer, scene, camera } = setup;
 
+  const terrain = await loader.terrain();
+  const ground = terrain.at;
   const env = buildEnvironment(city);
   scene.add(env.group);
+  // suolo dettagliato vicino (meno lontano su telefono), mesh a bassa risoluzione oltre
+  const terrainTiles = new TerrainTiles(terrain, city, {
+    tileSize: city.meta.chunkSize,
+    radius: ORBIT ? 700 : setup.isMobile ? 380 : 520,
+    shadows: setup.shadows,
+    metersPerPx: setup.isMobile ? 2.5 : 2,
+  });
+  scene.add(terrainTiles.group);
 
-  const chunks = new ChunkManager(loader, { loadRadius: ORBIT ? 900 : 700, unloadMargin: 150, shadows: setup.shadows });
+  const chunks = new ChunkManager(loader, { loadRadius: ORBIT ? 900 : 700, unloadMargin: 150, shadows: setup.shadows, ground });
   scene.add(chunks.group);
+  chunks.extraMaterials.push(terrainTiles.material);
 
   // Collisioni: muri degli edifici dei chunk caricati
   const walls = new CollisionWorld();
@@ -72,15 +84,16 @@ async function start(): Promise<void> {
   });
   walls.addRings("breakwaters", city.lines.filter((l) => l.kind === "breakwater").map(breakwaterOutline));
   const surface = new SurfaceIndex(city, city.sea.map((r) => extendRing(r, city.meta.bounds)));
+  surface.setGround(ground, PIER_TOP);
 
-  const poiMarkers = buildPoiMarkers(city.pois.filter((p) => p.curated));
+  const poiMarkers = buildPoiMarkers(city.pois.filter((p) => p.curated), ground);
   scene.add(poiMarkers);
 
   const debug = DEBUG ? new DebugOverlay(renderer, scene, chunks, city.meta.chunkSize) : null;
   const fog = scene.fog as THREE.Fog;
   const updateFog = () => {
     // la nebbia si allontana quando la camera sale, così la vista dall'alto resta leggibile
-    const lift = Math.max(0, camera.position.y - 20) * 0.9;
+    const lift = Math.max(0, camera.position.y - ground(camera.position.x, camera.position.z) - 20) * 0.9;
     fog.near = FOG_NEAR + lift;
     fog.far = FOG_FAR + lift;
     if (Math.abs(camera.far - (fog.far + 200)) > 20) {
@@ -96,11 +109,11 @@ async function start(): Promise<void> {
     // ── Telecamera libera (esplorazione / debug)
     const spawn = city.pois.find((p) => p.id === city.meta.spawn)?.pos ?? [0, 0];
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(spawn[0], 0, spawn[1]);
+    controls.target.set(spawn[0], ground(spawn[0], spawn[1]), spawn[1]);
     camera.position.set(spawn[0] - 160, 140, spawn[1] + 160);
     const cam = params.get("cam")?.split(",").map(Number);
     const look = params.get("look")?.split(",").map(Number);
-    if (look?.length === 2) controls.target.set(look[0]!, 0, look[1]!);
+    if (look?.length === 2) controls.target.set(look[0]!, ground(look[0]!, look[1]!), look[1]!);
     if (cam?.length === 3) camera.position.set(cam[0]!, cam[1]!, cam[2]!);
     controls.enableDamping = true;
     controls.maxPolarAngle = Math.PI * 0.47;
@@ -109,6 +122,7 @@ async function start(): Promise<void> {
     controls.screenSpacePanning = false;
     controls.update();
 
+    terrainTiles.update(controls.target.x, controls.target.z);
     await chunks.update(controls.target.x, controls.target.z);
     loading.classList.add("hidden");
     hint.textContent = "Trascina per ruotare · tasto destro / due dita per spostare · rotella per zoom · WASD per muoversi";
@@ -145,6 +159,7 @@ async function start(): Promise<void> {
       if (chunkTimer <= 0) {
         chunkTimer = 0.3;
         void chunks.update(controls.target.x, controls.target.z);
+        terrainTiles.update(controls.target.x, controls.target.z);
       }
       setup.followSun(controls.target.x, controls.target.z);
       updateFog();
@@ -201,7 +216,7 @@ async function start(): Promise<void> {
   addEventListener("keydown", (e) => {
     if (e.code === "KeyN" && !e.repeat) hud.setMuted(sound.toggleMuted());
   });
-  const follow = new FollowCamera(camera);
+  const follow = new FollowCamera(camera, ground);
   input.onAction((a) => {
     if (menu.open) return;
     if (a === "camera") follow.cycle();
@@ -275,6 +290,7 @@ async function start(): Promise<void> {
     }
   });
 
+  terrainTiles.update(physics.x, physics.z);
   await chunks.update(physics.x, physics.z);
   loading.classList.add("hidden");
   console.info(`Terrasini caricata in ${((performance.now() - t0) / 1000).toFixed(2)} s`);
@@ -297,7 +313,7 @@ async function start(): Promise<void> {
     }
     if (!showColliders) return;
     const pos: number[] = [];
-    for (const w of walls.wallsNear(physics.x, physics.z, 60)) pos.push(w.ax, 0.4, w.az, w.bx, 0.4, w.bz);
+    for (const w of walls.wallsNear(physics.x, physics.z, 60)) pos.push(w.ax, ground(w.ax, w.az) + 0.4, w.az, w.bx, ground(w.bx, w.bz) + 0.4, w.bz);
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     colliderLines = new THREE.LineSegments(g, colliderMat);
@@ -318,8 +334,8 @@ async function start(): Promise<void> {
       // dietro al menu: lenta panoramica attorno al veicolo
       menuOrbit += dt * 0.08;
       camera.up.set(0, 1, 0);
-      camera.position.set(physics.x + Math.sin(menuOrbit) * 90, 55, physics.z + Math.cos(menuOrbit) * 90);
-      camera.lookAt(physics.x, 0, physics.z);
+      camera.position.set(physics.x + Math.sin(menuOrbit) * 90, physics.y + 55, physics.z + Math.cos(menuOrbit) * 90);
+      camera.lookAt(physics.x, physics.y, physics.z);
     } else {
       physics.update(input, dt);
       follow.update(physics, dt);
@@ -336,8 +352,9 @@ async function start(): Promise<void> {
     }
 
     // modello
-    vehicle.root.position.set(physics.x, 0, physics.z);
-    vehicle.root.rotation.y = physics.heading;
+    vehicle.root.position.set(physics.x, physics.y, physics.z);
+    // assetto sul terreno: direzione, poi beccheggio (muso in su = rotazione x negativa), poi inclinazione
+    vehicle.root.rotation.set(-physics.pitch, physics.heading, physics.bank, "YXZ");
     vehicle.body.rotation.z = -physics.roll;
     vehicle.fork.rotation.y = physics.steer;
     vehicle.frontWheel.rotation.x = physics.wheelSpin;
@@ -347,7 +364,7 @@ async function start(): Promise<void> {
     const m = missions.mission;
     const target = missions.target;
     const kind = m?.phase === "deliver" ? "deliver" : "pickup";
-    markers.update(dt, target?.pos ?? null, kind, pos, missions.pointAhead(pos));
+    markers.update(dt, target?.pos ?? null, kind, pos, missions.pointAhead(pos), target ? ground(target.pos[0], target.pos[1]) : 0, physics.y);
     if (m && target) {
       const left = missions.route?.length ?? Math.hypot(target.pos[0] - pos[0], target.pos[1] - pos[1]);
       hud.setMission({
@@ -385,6 +402,7 @@ async function start(): Promise<void> {
     if (chunkTimer <= 0) {
       chunkTimer = 0.4;
       void chunks.update(physics.x, physics.z);
+      terrainTiles.update(physics.x, physics.z);
     }
     if (debug) {
       colliderTimer -= dt;

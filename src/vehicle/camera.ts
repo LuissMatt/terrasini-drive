@@ -20,7 +20,7 @@ export class FollowCamera {
   /** Direzione "di inseguimento", smorzata separatamente (in retromarcia non si gira di colpo). */
   private chaseHeading = 0;
 
-  constructor(private readonly camera: THREE.PerspectiveCamera) {}
+  constructor(private readonly camera: THREE.PerspectiveCamera, private readonly ground: (x: number, z: number) => number = () => 0) {}
 
   cycle(): CameraMode {
     this.mode = MODES[(MODES.indexOf(this.mode) + 1) % MODES.length]!;
@@ -36,8 +36,8 @@ export class FollowCamera {
     const fx = Math.sin(this.chaseHeading), fz = Math.cos(this.chaseHeading);
 
     const back = p.back + Math.abs(v.speed) * (this.mode === "top" ? 0.6 : 0.08);
-    const target = this.tmp.set(v.x - fx * back, p.up, v.z - fz * back);
-    const lookTarget = new THREE.Vector3(v.x + fx * p.lookAhead, p.lookUp, v.z + fz * p.lookAhead);
+    const target = this.tmp.set(v.x - fx * back, v.y + p.up, v.z - fz * back);
+    const lookTarget = new THREE.Vector3(v.x + fx * p.lookAhead, v.y + p.lookUp, v.z + fz * p.lookAhead);
     if (!this.initialized) {
       this.pos.copy(target);
       this.look.copy(lookTarget);
@@ -47,6 +47,9 @@ export class FollowCamera {
     const k = 1 - Math.exp(-p.stiffness * dt);
     this.pos.lerp(target, k);
     this.look.lerp(lookTarget, Math.min(1, k * 2));
+    // mai sotto il terreno (in discesa o dietro un dosso)
+    const floor = this.ground(this.pos.x, this.pos.z) + 1.2;
+    if (this.pos.y < floor) this.pos.y = floor;
     this.camera.position.copy(this.pos);
     if (this.mode === "top") {
       // vista dall'alto con il nord in alto: più leggibile della rotazione col veicolo

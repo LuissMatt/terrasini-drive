@@ -1,3 +1,4 @@
+import { Terrain } from "./terrain";
 import type { ChunkData, ChunkRef, CityData } from "./types";
 
 /** Carica i dati della città. `baseUrl` è la cartella che contiene city.json (es. "data/"). */
@@ -23,6 +24,15 @@ export class CityLoader {
       this.chunkCache.set(ref.key, p);
     }
     return p;
+  }
+
+  /** Rilievo (se i dati non lo hanno: città piatta). */
+  async terrain(): Promise<Terrain> {
+    const ref = this.city.meta.terrain;
+    if (!ref) return Terrain.flat(this.city.meta.bounds);
+    const r = await fetch(new URL(ref.file, new URL(this.baseUrl, location.href)));
+    if (!r.ok) throw new Error(`${ref.file}: HTTP ${r.status}`);
+    return Terrain.fromBuffer(ref, await r.arrayBuffer());
   }
 
   allChunks(): Promise<ChunkData[]> {

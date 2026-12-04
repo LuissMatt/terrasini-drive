@@ -3,7 +3,7 @@
  *
  *   npm run data:build
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -680,9 +680,308 @@ for (const r of roads) {
   flush(r.points.length - 1);
 }
 
+
+// ───────────────────────────── Rilievo (DEM) ─────────────────────────────
+/**
+ * Griglia di quote dal Copernicus DEM (30 m) con due correzioni:
+ * - mare: fondale sotto il livello del mare;
+ * - costa: lungo le scogliere OSM si tiene la quota dell'altopiano fino al bordo (il DEM a 30 m
+ *   le smusserebbe in scivoli); altrove il terreno scende dolce fino a ~0,6 m sulla battigia.
+ */
+const DEM_PATH = join(here, "raw", `${CITY.slug}.dem.json`);
+const TERRAIN_STEP = CITY.chunkSize / 30;
+interface DemRaw { source: string; lon0: number; lat0: number; dLon: number; dLat: number; width: number; height: number; values: number[] }
+let terrainRef: CityData["meta"]["terrain"];
+let terrainStats = "";
+let terrainStats2 = "";
+let terrainBin: Buffer | null = null;
+let demSource = "";
+if (existsSync(DEM_PATH)) {
+  const dem = JSON.parse(readFileSync(DEM_PATH, "utf8")) as DemRaw;
+  demSource = dem.source;
+  // levigatura 3×3 (gaussiana): toglie il "rumore" di alberi e tetti del modello di superficie;
+  const W = dem.width, H = dem.height;
+  // due passate: con le facce piatte del terreno anche piccoli dossi si notano
+  let smooth = Float32Array.from(dem.values);
+  const K = [1, 2, 1];
+  for (let pass = 0; pass < 2; pass++) {
+    const src = smooth;
+    smooth = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        let sum = 0, wsum = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = Math.min(W - 1, Math.max(0, x + dx)), yy = Math.min(H - 1, Math.max(0, y + dy));
+            const w = K[dx + 1]! * K[dy + 1]!;
+            sum += src[yy * W + xx]! * w;
+            wsum += w;
+          }
+        }
+        smooth[y * W + x] = sum / wsum;
+      }
+    }
+  }
+  const demAt = (p: Vec2): number => {
+    const lon = CITY.origin.lon + p[0] / kx, lat = CITY.origin.lat - p[1] / kz;
+    const fx = Math.min(W - 1.001, Math.max(0, (lon - dem.lon0) / dem.dLon));
+    const fy = Math.min(H - 1.001, Math.max(0, (lat - dem.lat0) / dem.dLat));
+    const x = Math.floor(fx), y = Math.floor(fy), tx = fx - x, ty = fy - y;
+    const v = (i: number, j: number) => smooth[j * W + i]!;
+    return (v(x, y) * (1 - tx) + v(x + 1, y) * tx) * (1 - ty) + (v(x, y + 1) * (1 - tx) + v(x + 1, y + 1) * tx) * ty;
+  };
+
+  // segmenti di costa (bordi del mare che non stanno sul bordo della bbox) e scogliere, in una griglia
+  type Seg = [Vec2, Vec2];
+  const SEG_CELL = 50;
+  const segGrid = (segs: Seg[]) => {
+    const g = new Map<string, Seg[]>();
+    for (const sg of segs) {
+      const [a, b] = sg;
+      for (let ix = Math.floor(Math.min(a[0], b[0]) / SEG_CELL); ix <= Math.floor(Math.max(a[0], b[0]) / SEG_CELL); ix++) {
+        for (let iz = Math.floor(Math.min(a[1], b[1]) / SEG_CELL); iz <= Math.floor(Math.max(a[1], b[1]) / SEG_CELL); iz++) {
+          const k = `${ix}_${iz}`;
+          const l = g.get(k);
+          if (l) l.push(sg); else g.set(k, [sg]);
+        }
+      }
+    }
+    return g;
+  };
+  const nearest = (g: Map<string, Seg[]>, p: Vec2, maxD: number): { d: number; q: Vec2 } | null => {
+    const r = Math.ceil(maxD / SEG_CELL);
+    const ix = Math.floor(p[0] / SEG_CELL), iz = Math.floor(p[1] / SEG_CELL);
+    let best: { d: number; q: Vec2 } | null = null;
+    for (let dx = -r; dx <= r; dx++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (const [a, b] of g.get(`${ix + dx}_${iz + dz}`) ?? []) {
+          const vx = b[0] - a[0], vz = b[1] - a[1], L = vx * vx + vz * vz;
+          const t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vz) / L)) : 0;
+          const q: Vec2 = [a[0] + vx * t, a[1] + vz * t];
+          const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+          if (d <= maxD && (!best || d < best.d)) best = { d, q };
+        }
+      }
+    }
+    return best;
+  };
+  const coastSegs: Seg[] = [];
+  for (const ring of sea) {
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i]!, b = ring[(i + 1) % ring.length]!;
+      if (onEdge(a) && onEdge(b)) continue;
+      coastSegs.push([a, b]);
+    }
+  }
+  const islands = areas.filter((a) => a.kind === "island");
+  for (const isl of islands) for (let i = 0; i < isl.outline.length; i++) coastSegs.push([isl.outline[i]!, isl.outline[(i + 1) % isl.outline.length]!]);
+  const coastGrid = segGrid(coastSegs);
+  const cliffSegs: Seg[] = [];
+  for (const l of lines) if (l.kind === "cliff") for (let i = 1; i < l.points.length; i++) cliffSegs.push([l.points[i - 1]!, l.points[i]!]);
+  const cliffGrid = segGrid(cliffSegs);
+  // strade carrabili: dove passano non si "alza" la scogliera (la rampa al mare resta percorribile)
+  const roadSegs: Seg[] = [];
+  for (const e of graphEdges) for (let i = 1; i < e.points.length; i++) roadSegs.push([e.points[i - 1]!, e.points[i]!]);
+  const roadGrid = segGrid(roadSegs);
+  const underwater = (p: Vec2): boolean =>
+    sea.some((r) => pointInRing(p, r)) && !islands.some((a) => pointInRing(p, a.outline));
+
+  const COAST_RAMP = 40; // m su cui una costa bassa scende alla battigia
+  const CLIFF_NEAR = 25; // m da una scogliera mappata
+  const CLIFF_INLAND = 35; // m verso l'interno da cui si prende la quota dell'altopiano
+  const x0 = Math.floor(minX / CITY.chunkSize) * CITY.chunkSize;
+  const z0 = Math.floor(minZ / CITY.chunkSize) * CITY.chunkSize;
+  const x1 = Math.ceil(maxX / CITY.chunkSize) * CITY.chunkSize;
+  const z1 = Math.ceil(maxZ / CITY.chunkSize) * CITY.chunkSize;
+  const nx = Math.round((x1 - x0) / TERRAIN_STEP) + 1;
+  const nz = Math.round((z1 - z0) / TERRAIN_STEP) + 1;
+  const hs = new Int16Array(nx * nz);
+  let nWater = 0, nCliff = 0, nBeach = 0, hMin = Infinity, hMax = -Infinity;
+  for (let j = 0; j < nz; j++) {
+    for (let i = 0; i < nx; i++) {
+      const p: Vec2 = [x0 + i * TERRAIN_STEP, z0 + j * TERRAIN_STEP];
+      let h: number;
+      if (underwater(p)) {
+        const c = nearest(coastGrid, p, 60);
+        h = -2.5 - Math.min(6, (c ? c.d : 60) * 0.1);
+        nWater++;
+      } else {
+        h = Math.max(0.3, demAt(p));
+        const c = nearest(coastGrid, p, Math.max(COAST_RAMP, CLIFF_INLAND));
+        if (c) {
+          const cliff = nearest(cliffGrid, p, CLIFF_NEAR);
+          if (cliff && c.d < CLIFF_INLAND && !nearest(roadGrid, p, 10)) {
+            // altopiano: quota presa più all'interno, lungo la direzione costa → punto
+            const dx = p[0] - c.q[0], dz = p[1] - c.q[1], L = Math.hypot(dx, dz) || 1;
+            const k = CLIFF_INLAND - c.d;
+            h = Math.max(h, demAt([p[0] + (dx / L) * k, p[1] + (dz / L) * k]));
+            nCliff++;
+          } else if (c.d < COAST_RAMP) {
+            const t = c.d / COAST_RAMP;
+            const s = t * t * (3 - 2 * t);
+            h = 0.6 + (Math.max(0.6, h) - 0.6) * s;
+            nBeach++;
+          }
+        }
+      }
+      const dm = Math.round(h * 10);
+      hs[j * nx + i] = dm;
+      hMin = Math.min(hMin, dm / 10);
+      hMax = Math.max(hMax, dm / 10);
+    }
+  }
+  // ── Scogliere nell'entroterra (e rifinitura di quelle sul mare): gradino netto lungo la linea OSM.
+  // Il lato alto si riconosce confrontando il DEM 25 m a destra e a sinistra.
+  {
+    const NEAR = 9, PROBE = 25;
+    let stepped = 0;
+    for (const [a, b] of cliffSegs) {
+      const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
+      if (L < 0.5) continue;
+      const nxv = -dz / L, nzv = dx / L; // normale "sinistra"
+      const mid: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const hl = demAt([mid[0] + nxv * PROBE, mid[1] + nzv * PROBE]), hr = demAt([mid[0] - nxv * PROBE, mid[1] - nzv * PROBE]);
+      if (Math.abs(hl - hr) < 3) continue; // il DEM non vede dislivello: non si inventa
+      const up = hl > hr ? 1 : -1;
+      const i0 = Math.max(0, Math.floor((Math.min(a[0], b[0]) - NEAR - x0) / TERRAIN_STEP));
+      const i1 = Math.min(nx - 1, Math.ceil((Math.max(a[0], b[0]) + NEAR - x0) / TERRAIN_STEP));
+      const j0 = Math.max(0, Math.floor((Math.min(a[1], b[1]) - NEAR - z0) / TERRAIN_STEP));
+      const j1 = Math.min(nz - 1, Math.ceil((Math.max(a[1], b[1]) + NEAR - z0) / TERRAIN_STEP));
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const idx = j * nx + i;
+          if (hs[idx]! < 0) continue;
+          const p: Vec2 = [x0 + i * TERRAIN_STEP, z0 + j * TERRAIN_STEP];
+          const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (L * L)));
+          const qx = a[0] + dx * t, qz = a[1] + dz * t;
+          const d = Math.hypot(p[0] - qx, p[1] - qz);
+          if (d > NEAR || nearest(roadGrid, p, 10)) continue;
+          const side = (p[0] - qx) * nxv + (p[1] - qz) * nzv >= 0 ? 1 : -1;
+          const cur = hs[idx]! / 10;
+          const k = PROBE - d;
+          const probe = demAt([p[0] + nxv * side * k, p[1] + nzv * side * k]);
+          const h = side === up ? Math.max(cur, probe) : Math.min(cur, Math.max(0.6, probe));
+          if (Math.abs(h - cur) > 0.05) { hs[idx] = Math.round(h * 10); stepped++; }
+        }
+      }
+    }
+    terrainStats2 += `; scogliere: ${stepped} punti a gradino`;
+  }
+
+  // ── Anti-picchi: sulla costa frastagliata un vertice di terra può restare alto in mezzo a vicini bassi
+  // (una "piramide"). Un vertice non supera di oltre 1,5 m il terzo più alto degli 8 vicini:
+  // un vero ciglio di scogliera ha sempre più vicini in alto, quindi resta com'è.
+  {
+    let capped = 0;
+    for (let pass = 0; pass < 3; pass++) {
+      const src = hs.slice();
+      for (let j = 0; j < nz; j++) {
+        for (let i = 0; i < nx; i++) {
+          const idx = j * nx + i;
+          if (src[idx]! < 0) continue;
+          const nb: number[] = [];
+          for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+            if (!di && !dj) continue;
+            const ii = i + di, jj = j + dj;
+            if (ii >= 0 && jj >= 0 && ii < nx && jj < nz) nb.push(src[jj * nx + ii]!);
+          }
+          nb.sort((a, b) => b - a);
+          const cap = (nb[2] ?? nb[nb.length - 1]!) + 15;
+          if (src[idx]! > cap) { hs[idx] = cap; capped++; }
+        }
+      }
+    }
+    terrainStats2 += `; picchi smussati: ${capped}`;
+  }
+
+  // ── Livellatura delle strade carrabili: profilo levigato con pendenza massima, e terreno adattato
+  // nella fascia della strada (le strade vere sono "spianate"; il DEM no, specie vicino alle scogliere).
+  {
+    const MAX_GRADE = 0.25, SAMPLE = 2, CORE = 5, BLEND = 12;
+    const H = (x: number, z: number): number => {
+      let fx = (x - x0) / TERRAIN_STEP, fz = (z - z0) / TERRAIN_STEP;
+      fx = Math.min(nx - 1.0001, Math.max(0, fx)); fz = Math.min(nz - 1.0001, Math.max(0, fz));
+      const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, r = j * nx + i;
+      const h00 = hs[r]! / 10, h10 = hs[r + 1]! / 10, h01 = hs[r + nx]! / 10, h11 = hs[r + nx + 1]! / 10;
+      return u + v <= 1 ? h00 + (h10 - h00) * u + (h01 - h00) * v : h11 + (h01 - h11) * (1 - u) + (h10 - h11) * (1 - v);
+    };
+    // quota degli incroci: media del terreno nei dintorni (15 m)
+    const nodeH = graphNodes.map((n) => {
+      let sum = 0, c = 0;
+      for (let dx = -15; dx <= 15; dx += 5) for (let dz = -15; dz <= 15; dz += 5) { sum += H(n.p[0] + dx, n.p[1] + dz); c++; }
+      return Math.max(0.6, sum / c);
+    });
+    type RS = { p: Vec2; h: number };
+    const samples: RS[] = [];
+    for (const e of graphEdges) {
+      const pts: Vec2[] = [];
+      for (let i = 1; i < e.points.length; i++) {
+        const a = e.points[i - 1]!, b = e.points[i]!;
+        const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / SAMPLE));
+        for (let k = i === 1 ? 0 : 1; k <= n; k++) pts.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+      }
+      const raw = pts.map((p) => Math.max(0.6, H(p[0], p[1])));
+      // media mobile su ±10 m
+      const W = 5;
+      let prof = raw.map((_, i) => {
+        let sum = 0, c = 0;
+        for (let k = Math.max(0, i - W); k <= Math.min(raw.length - 1, i + W); k++) { sum += raw[k]!; c++; }
+        return sum / c;
+      });
+      // raccordo agli incroci: correzione lineare perché gli estremi coincidano con le quote dei nodi
+      const da = nodeH[e.a]! - prof[0]!, db = nodeH[e.b]! - prof[prof.length - 1]!;
+      prof = prof.map((h, i) => h + da + ((db - da) * i) / Math.max(1, prof.length - 1));
+      // pendenza massima: due passate (avanti e indietro)
+      const dStep = (i: number) => Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]);
+      for (let i = 1; i < prof.length; i++) prof[i] = Math.min(prof[i - 1]! + MAX_GRADE * dStep(i), Math.max(prof[i - 1]! - MAX_GRADE * dStep(i), prof[i]!));
+      for (let i = prof.length - 2; i >= 0; i--) prof[i] = Math.min(prof[i + 1]! + MAX_GRADE * dStep(i + 1), Math.max(prof[i + 1]! - MAX_GRADE * dStep(i + 1), prof[i]!));
+      pts.forEach((p, i) => samples.push({ p, h: prof[i]! }));
+    }
+    const SC = 20;
+    const sg = new Map<string, RS[]>();
+    for (const r of samples) {
+      const k = `${Math.floor(r.p[0] / SC)}_${Math.floor(r.p[1] / SC)}`;
+      const l = sg.get(k);
+      if (l) l.push(r); else sg.set(k, [r]);
+    }
+    let graded = 0;
+    for (let j = 0; j < nz; j++) {
+      for (let i = 0; i < nx; i++) {
+        const idx = j * nx + i;
+        if (hs[idx]! < 0) continue; // fondale
+        const p: Vec2 = [x0 + i * TERRAIN_STEP, z0 + j * TERRAIN_STEP];
+        const ix = Math.floor(p[0] / SC), iz = Math.floor(p[1] / SC);
+        let best: RS | null = null, bd = BLEND;
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+          for (const r of sg.get(`${ix + dx}_${iz + dz}`) ?? []) {
+            const d = Math.hypot(r.p[0] - p[0], r.p[1] - p[1]);
+            if (d < bd) { bd = d; best = r; }
+          }
+        }
+        if (!best) continue;
+        const w = bd <= CORE ? 1 : 1 - (bd - CORE) / (BLEND - CORE);
+        const s2 = w * w * (3 - 2 * w);
+        hs[idx] = Math.round((hs[idx]! / 10 + (best.h - hs[idx]! / 10) * s2) * 10);
+        graded++;
+      }
+    }
+    terrainStats2 += `; strade livellate (pendenza ≤ ${MAX_GRADE * 100}%): ${graded} punti del terreno adattati`;
+  }
+
+  terrainBin = Buffer.from(hs.buffer);
+  terrainRef = { file: "terrain.bin", x0, z0, step: TERRAIN_STEP, nx, nz };
+  const spawnPoi = pois.find((p) => p.id === CITY.spawn);
+  const hAt = (p: Vec2) => hs[Math.round((p[1] - z0) / TERRAIN_STEP) * nx + Math.round((p[0] - x0) / TERRAIN_STEP)]! / 10;
+  terrainStats = `Rilievo: ${nx}×${nz} punti ogni ${TERRAIN_STEP.toFixed(2)} m da ${dem.source}; quote ${hMin}…${hMax} m` +
+    `${spawnPoi ? `, ${spawnPoi.name} ${hAt(spawnPoi.pos).toFixed(1)} m` : ""}; mare ${nWater}, scogliera ${nCliff}, costa bassa ${nBeach}`;
+} else {
+  terrainStats = `Rilievo: manca ${DEM_PATH} (npm run data:fetch -- --only dem): città piatta`;
+}
+
 // ───────────────────────────── Output ─────────────────────────────
-if (existsSync(CHUNK_DIR)) rmSync(CHUNK_DIR, { recursive: true });
+// si svuota la cartella senza eliminarla: il server di sviluppo (Vite) continua a vederla
 mkdirSync(CHUNK_DIR, { recursive: true });
+for (const f of readdirSync(CHUNK_DIR)) if (f.endsWith(".json")) rmSync(join(CHUNK_DIR, f));
 
 let totalRaw = 0, totalGz = 0;
 const writeJson = (path: string, data: unknown): number => {
@@ -693,6 +992,12 @@ const writeJson = (path: string, data: unknown): number => {
   totalGz += gz;
   return gz;
 };
+
+if (terrainBin) {
+  writeFileSync(join(OUT_DIR, "terrain.bin"), terrainBin);
+  totalRaw += terrainBin.length;
+  totalGz += gzipSync(terrainBin).length;
+}
 
 const chunkRefs: ChunkRef[] = [];
 for (const c of [...chunkMap.values()].sort((a, b) => a.cz - b.cz || a.cx - b.cx)) {
@@ -716,7 +1021,11 @@ const city: CityData = {
       ...(overtureStats.added
         ? [{ text: `Edifici aggiuntivi: Microsoft Building Footprints via Overture Maps Foundation (ODbL), release ${overtureStats.release}`, url: "https://docs.overturemaps.org/attribution/" }]
         : []),
+      ...(terrainRef
+        ? [{ text: `Rilievo: Copernicus DEM GLO-30 © DLR e.V. 2010-2014 e © Airbus Defence and Space GmbH 2014-2018, fornito nell'ambito di COPERNICUS dall'Unione Europea e dall'ESA (${demSource})`, url: "https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model" }]
+        : []),
     ],
+    ...(terrainRef ? { terrain: terrainRef } : {}),
   },
   sea,
   areas,
@@ -752,6 +1061,7 @@ for (const m of missingCurated) console.log(`  ⚠ POI curato NON trovato in OSM
 const todo = pois.filter((p) => p.curated && !p.description).map((p) => p.id);
 if (todo.length) console.log(`  TODO descrizioni mancanti: ${todo.join(", ")}`);
 if (!spawnOk) console.log(`  ⚠ spawn "${CITY.spawn}" non è un POI valido`);
+console.log(terrainStats + terrainStats2);
 console.log(`Chunk: ${chunkRefs.length} celle da ${CS} m`);
 console.log(`File: city.json ${(cityGz / 1024).toFixed(0)} KB gz · totale ${(totalRaw / 1e6).toFixed(2)} MB (${(totalGz / 1e6).toFixed(2)} MB gzip, limite 5 MB)`);
 if (totalGz > 5e6) console.log("  ⚠ supera il limite di 5 MB gzip!");

@@ -99,7 +99,7 @@ export class Menu {
         `<li><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.text)}</a></li>`).join("");
       body = `
         <h2>Crediti</h2>
-        <p>Strade, edifici, costa e luoghi di ${esc(this.meta.name)} provengono dai dati aperti:</p>
+        <p>Strade, edifici, costa, rilievo e luoghi di ${esc(this.meta.name)} provengono dai dati aperti:</p>
         <ul class="menu-credits">${credits}</ul>
         <p>Grafica 3D generata nel codice con <a href="https://threejs.org" target="_blank" rel="noopener">three.js</a>; suoni sintetizzati con Web Audio. Nessun asset esterno.</p>
         <div class="menu-buttons"><button data-go="main">Indietro</button></div>`;

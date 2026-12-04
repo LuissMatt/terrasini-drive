@@ -82,6 +82,19 @@ export interface CityMeta {
   attribution: string;
   /** Crediti delle fonti dati, da mostrare nella schermata Crediti. */
   credits: { text: string; url: string }[];
+  /** Rilievo: griglia regolare di quote (file binario Int16 little-endian, decimetri). */
+  terrain?: TerrainRef;
+}
+
+export interface TerrainRef {
+  file: string;
+  /** Angolo nord-ovest della griglia (x minimo, z minimo) e passo in metri. */
+  x0: number;
+  z0: number;
+  step: number;
+  /** Numero di vertici lungo x e lungo z (riga per riga, z crescente). */
+  nx: number;
+  nz: number;
 }
 
 export interface CityData {

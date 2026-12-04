@@ -16,6 +16,8 @@ export interface ChunkManagerOptions {
   /** Margine oltre il raggio prima di scaricare (isteresi). */
   unloadMargin: number;
   shadows: boolean;
+  /** Quota del terreno (per appoggiare edifici e strade). */
+  ground: (x: number, z: number) => number;
 }
 
 /**
@@ -27,6 +29,8 @@ export class ChunkManager {
   readonly loaded = new Map<string, LoadedChunk>();
   readonly buildingMaterial = createBuildingMaterial();
   readonly roadMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  /** Altri materiali che seguono il wireframe di debug (es. il terreno). */
+  readonly extraMaterials: THREE.MeshLambertMaterial[] = [];
   private pending = new Set<string>();
   private readonly listeners: ((c: LoadedChunk, added: boolean) => void)[] = [];
 
@@ -82,14 +86,14 @@ export class ChunkManager {
   private add(ref: ChunkRef, data: ChunkData): void {
     const group = new THREE.Group();
     group.name = `chunk_${ref.key}`;
-    const bg = buildBuildingsGeometry(data.buildings);
+    const bg = buildBuildingsGeometry(data.buildings, this.opts.ground);
     if (bg) {
       const m = new THREE.Mesh(bg, this.buildingMaterial);
       m.name = "buildings";
       m.castShadow = m.receiveShadow = this.opts.shadows;
       group.add(m);
     }
-    const rg = buildRoadsGeometry(data.roads);
+    const rg = buildRoadsGeometry(data.roads, this.opts.ground);
     if (rg) {
       const m = new THREE.Mesh(rg, this.roadMaterial);
       m.name = "roads";
@@ -116,5 +120,6 @@ export class ChunkManager {
   setWireframe(on: boolean): void {
     this.buildingMaterial.wireframe = on;
     this.roadMaterial.wireframe = on;
+    for (const m of this.extraMaterials) m.wireframe = on;
   }
 }

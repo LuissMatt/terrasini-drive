@@ -30,6 +30,10 @@ export class VehiclePhysics {
   surface: SurfaceInfo = { kind: "road" };
   /** Ultimo urto (intensità 0..1) per effetti/suoni. */
   impact = 0;
+  /** Quota e assetto sul terreno: beccheggio (muso in su > 0) e inclinazione laterale (sinistra in su > 0). */
+  y = 0;
+  pitch = 0;
+  bank = 0;
 
   constructor(private readonly walls: CollisionWorld, private readonly ground: SurfaceIndex) {}
 
@@ -39,6 +43,25 @@ export class VehiclePhysics {
     this.heading = heading;
     this.speed = 0;
     this.steer = 0;
+    this.settle(1);
+  }
+
+  /** Appoggia il veicolo sul terreno: quota media e assetto dai quattro punti di contatto. */
+  private settle(k: number): void {
+    const V = VEHICLE;
+    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
+    // sinistra del veicolo (avanti × alto ha verso destra = -sinistra)
+    const lx = Math.cos(this.heading), lz = -Math.sin(this.heading);
+    const L = V.length * 0.45, W = V.width * 0.5;
+    const g = (dx: number, dz: number) => this.ground.heightAt(this.x + dx, this.z + dz);
+    const hf = g(fx * L, fz * L), hb = g(-fx * L, -fz * L), hl = g(lx * W, lz * W), hr = g(-lx * W, -lz * W);
+    const y = Math.max((hf + hb + hl + hr) / 4, g(0, 0));
+    const pitch = Math.atan2(hf - hb, 2 * L), bank = Math.atan2(hl - hr, 2 * W);
+    // smorzato: sui triangoli piatti del terreno l'assetto cambierebbe a scatti
+    this.y += (y - this.y) * k;
+    if (this.y < y - 0.05) this.y = y - 0.05;
+    this.pitch += (pitch - this.pitch) * k;
+    this.bank += (bank - this.bank) * k;
   }
 
   get kmh(): number {
@@ -68,6 +91,8 @@ export class VehiclePhysics {
     const coasting = !input.throttle && !input.brake;
     const rolling = coasting ? V.rolling * (grip < 1 ? 2.5 : 1) + V.drag * v * v : 0;
     const resist = rolling + (input.handbrake ? V.handbrake : 0);
+    // pendenza: la gravità lungo la salita (ridotta, è un gioco)
+    a -= 9.81 * Math.sin(this.pitch) * V.slopeGravity;
     // oltre la massima (es. entrando fuori strada) rallenta deciso
     const over = v > vmax ? (v - vmax) * 1.5 : 0;
     let nv = v + a * dt;
@@ -99,9 +124,10 @@ export class VehiclePhysics {
       this.x += fx * this.speed * h;
       this.z += fz * this.speed * h;
       this.collide(fx, fz);
-      // mare/acqua: non si entra
-      if (this.ground.at([this.x, this.z]).kind === "blocked") this.blockAt(px, pz);
+      // mare/acqua e pendii troppo ripidi (scogliere): non si passa
+      if (this.ground.at([this.x, this.z]).kind === "blocked" || this.tooSteep(px, pz, this.x, this.z)) this.blockAt(px, pz);
     }
+    this.settle(Math.min(1, dt * 14));
 
     // ── effetti visivi
     const lateral = this.speed * yawRate; // accelerazione laterale (m/s²)
@@ -134,11 +160,22 @@ export class VehiclePhysics {
     }
   }
 
-  /** Bordo del mare: torna indietro e prova a scivolare lungo un solo asse. */
+  /** Pendenza oltre il limite tra due punti vicini (in salita o in discesa). */
+  private tooSteep(ax: number, az: number, bx: number, bz: number): boolean {
+    const d = Math.hypot(bx - ax, bz - az);
+    if (d < 1e-4) return false;
+    // si guarda un po' avanti (mezzo metro) per non "salire" a piccoli passi
+    const ux = (bx - ax) / d, uz = (bz - az) / d;
+    const h0 = this.ground.heightAt(ax, az), h1 = this.ground.heightAt(bx + ux * 0.5, bz + uz * 0.5);
+    return Math.abs(h1 - h0) / (d + 0.5) > VEHICLE.maxSlope;
+  }
+
+  /** Bordo del mare o pendio: torna indietro e prova a scivolare lungo un solo asse. */
   private blockAt(px: number, pz: number): void {
     const nx = this.x, nz = this.z;
-    if (this.ground.at([nx, pz]).kind !== "blocked") { this.z = pz; }
-    else if (this.ground.at([px, nz]).kind !== "blocked") { this.x = px; }
+    const ok = (x: number, z: number) => this.ground.at([x, z]).kind !== "blocked" && !this.tooSteep(px, pz, x, z);
+    if (ok(nx, pz)) { this.z = pz; }
+    else if (ok(px, nz)) { this.x = px; }
     else { this.x = px; this.z = pz; }
     this.speed *= 0.9;
   }

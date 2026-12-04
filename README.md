@@ -41,7 +41,8 @@ npm run preview           # serve dist/ in locale
 - 220 urti a 60 km/h;
 - che non si entri in mare;
 - che fuori strada si vada più piano;
-- cinque missioni complete guidate da un pilota automatico.
+- cinque missioni complete guidate da un pilota automatico;
+- che dal ciglio delle scogliere non si possa scendere.
 
 Parametri URL:
 - `?debug` — fps, draw call, triangoli, superficie sotto le ruote. Tasti: **F** wireframe, **B** bordi
@@ -56,7 +57,7 @@ Parametri URL:
 ## Dati
 
 ```bash
-npm run data:fetch        # scarica OSM (Overpass) + edifici Overture → pipeline/raw/
+npm run data:fetch        # scarica OSM (Overpass) + edifici Overture + rilievo Copernicus → pipeline/raw/
 npm run data:build        # elabora → public/data/city.json + public/data/chunks/*.json
 ```
 
@@ -72,6 +73,16 @@ Se Overpass non è raggiungibile:
 DuckDB) dove OSM non ha edifici. Le altezze Microsoft non sono affidabili e vengono ignorate: si
 usano valori predefiniti. Per usare una sola fonte: `npm run data:fetch -- --only osm` oppure
 `--only overture`.
+
+**Rilievo.** Le quote vengono dal Copernicus DEM GLO-30 (30 m). Si legge solo la finestra della
+bbox dal GeoTIFF pubblico su AWS: `npm run data:fetch -- --only dem`. La pipeline lo trasforma in una
+griglia ogni 8,3 m (`public/data/terrain.bin`), con alcune correzioni:
+- fondale sotto il mare e costa bassa che scende alla battigia;
+- gradino netto lungo le scogliere mappate in OSM;
+- piccoli picchi isolati smussati;
+- strade carrabili livellate, con pendenza massima del 25%.
+
+Senza il DEM la città resta piatta.
 
 **Altre città.** Si cambiano solo `config/city.ts` (bbox, origine) e `config/pois.ts` (luoghi
 curati, abbinati per id OSM).
@@ -109,4 +120,7 @@ alla schermata Home del telefono, si apre a schermo intero.
 - Dati © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licenza ODbL.
 - Edifici aggiuntivi: Microsoft Building Footprints via
   [Overture Maps Foundation](https://overturemaps.org), licenza ODbL.
+- Rilievo: [Copernicus DEM GLO-30](https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model)
+  © DLR e.V. 2010-2014 e © Airbus Defence and Space GmbH 2014-2018, fornito nell'ambito di COPERNICUS
+  dall'Unione Europea e dall'ESA.
 - Grafica 3D con [three.js](https://threejs.org) (MIT).

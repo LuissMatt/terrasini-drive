@@ -11,9 +11,11 @@ export class GeometryBuilder {
   private nor: number[] = [];
   private col: number[] = [];
   private uv: number[] | null;
-  /** Valore per vertice opzionale (attributo `aTag`): per gli edifici, l'altezza del tetto. */
+  /** Coppia di valori per vertice opzionale (attributo `aTag`): per gli edifici, quota del suolo e del tetto. */
   private tags: number[] = [];
-  tag = 0;
+  tag: [number, number] = [0, 0];
+  /** Se impostata, le primitive orizzontali (nastri, dischi, quadrilateri) seguono il terreno: y += ground(x, z). */
+  ground: ((x: number, z: number) => number) | null = null;
 
   constructor(withUv = false) {
     this.uv = withUv ? [] : null;
@@ -30,7 +32,8 @@ export class GeometryBuilder {
     const cs = Array.isArray(color) ? color : [color, color, color];
     for (const k of cs) this.col.push(k.r, k.g, k.b);
     if (this.uv) this.uv.push(a.x, a.z, b.x, b.z, c.x, c.z);
-    this.tags.push(this.tag, this.tag, this.tag);
+    const [t0, t1] = this.tag;
+    this.tags.push(t0, t1, t0, t1, t0, t1);
   }
 
   /** Poligono orizzontale (con buchi) a quota y, rivolto verso l'alto. */
@@ -116,9 +119,21 @@ export class GeometryBuilder {
 
   triUp(a: Vec2, b: Vec2, c: Vec2, y: number, color: THREE.Color): void {
     const cross = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]);
-    const A = v(a[0], y, a[1]), B = v(b[0], y, b[1]), C = v(c[0], y, c[1]);
-    if (cross >= 0) this.tri(A, B, C, UP, color);
-    else this.tri(A, C, B, UP, color);
+    const g = this.ground;
+    const A = v(a[0], g ? y + g(a[0], a[1]) : y, a[1]), B = v(b[0], g ? y + g(b[0], b[1]) : y, b[1]), C = v(c[0], g ? y + g(c[0], c[1]) : y, c[1]);
+    if (!g) {
+      if (cross >= 0) this.tri(A, B, C, UP, color);
+      else this.tri(A, C, B, UP, color);
+      return;
+    }
+    // sul terreno: normale vera del triangolo inclinato
+    const [P, Q, R] = cross >= 0 ? [A, B, C] : [A, C, B];
+    const ux = Q.x - P.x, uy = Q.y - P.y, uz = Q.z - P.z, wx = R.x - P.x, wy = R.y - P.y, wz = R.z - P.z;
+    let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+    this.tri(P, Q, R, { x: nx, y: ny, z: nz }, color);
   }
 
   disc(c: Vec2, r: number, y: number, color: THREE.Color, segments = 10): void {
@@ -134,7 +149,7 @@ export class GeometryBuilder {
     g.setAttribute("normal", new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute("color", new THREE.Float32BufferAttribute(this.col, 3));
     if (this.uv) g.setAttribute("uv", new THREE.Float32BufferAttribute(this.uv, 2));
-    if (this.tags.some((t) => t !== 0)) g.setAttribute("aTag", new THREE.Float32BufferAttribute(this.tags, 1));
+    if (this.tags.some((t) => t !== 0)) g.setAttribute("aTag", new THREE.Float32BufferAttribute(this.tags, 2));
     g.computeBoundingSphere();
     g.computeBoundingBox();
     return g;

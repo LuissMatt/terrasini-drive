@@ -9,7 +9,8 @@
 import { readFileSync } from "node:fs";
 import { CollisionWorld } from "../src/vehicle/collisions.ts";
 import { VehiclePhysics, type DriveInput } from "../src/vehicle/physics.ts";
-import { breakwaterOutline, extendRing } from "../src/world/sea.ts";
+import { breakwaterOutline, extendRing, PIER_TOP } from "../src/world/sea.ts";
+import { Terrain } from "../src/world/terrain.ts";
 import { SurfaceIndex } from "../src/world/surface.ts";
 import type { Building, ChunkData, CityData, Vec2 } from "../src/world/types.ts";
 import { MissionManager, type MissionEvent } from "../src/game/missions.ts";
@@ -25,6 +26,11 @@ for (const ref of city.chunks) {
 }
 walls.addRings("breakwaters", city.lines.filter((l) => l.kind === "breakwater").map(breakwaterOutline));
 const surface = new SurfaceIndex(city, city.sea.map((r) => extendRing(r, city.meta.bounds)));
+const tRef = city.meta.terrain;
+const terrain = tRef
+  ? Terrain.fromBuffer(tRef, new Uint8Array(readFileSync(`public/data/${tRef.file}`)).buffer)
+  : Terrain.flat(city.meta.bounds);
+surface.setGround(terrain.at, PIER_TOP);
 
 // ── edifici con bbox per il controllo "dentro un edificio"
 const bb = buildings.map((b) => {
@@ -143,7 +149,7 @@ check("mai dentro un edificio", r.insideHits === 0, `${r.insideHits} frame dentr
   let tTo50 = -1;
   const inp: DriveInput = { throttle: true, brake: false, left: false, right: false, handbrake: false };
   const fakeWalls = new CollisionWorld();
-  const p2 = new VehiclePhysics(fakeWalls, { at: () => ({ kind: "road" }) } as unknown as SurfaceIndex);
+  const p2 = new VehiclePhysics(fakeWalls, { at: () => ({ kind: "road" }), heightAt: () => 0 } as unknown as SurfaceIndex);
   p2.place([0, 0], 0);
   for (let i = 0; i < 60 * 20; i++) {
     p2.update(inp, 1 / 60);
@@ -163,7 +169,7 @@ check("mai dentro un edificio", r.insideHits === 0, `${r.insideHits} frame dentr
     for (const ang of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
       const sx = cx - Math.sin(ang) * 30, sz = cz - Math.cos(ang) * 30;
       if (insideBuilding(sx, sz)) continue;
-      const ph = new VehiclePhysics(walls, { at: () => ({ kind: "road" }) } as unknown as SurfaceIndex);
+      const ph = new VehiclePhysics(walls, { at: () => ({ kind: "road" }), heightAt: () => 0 } as unknown as SurfaceIndex);
       ph.place([sx, sz], ang);
       ph.speed = 60 / 3.6;
       const inp: DriveInput = { throttle: true, brake: false, left: false, right: false, handbrake: false };
@@ -201,7 +207,7 @@ check("mai dentro un edificio", r.insideHits === 0, `${r.insideHits} frame dentr
 
 // 5) Fuori strada si rallenta
 {
-  const off = new VehiclePhysics(new CollisionWorld(), { at: () => ({ kind: "offroad" }) } as unknown as SurfaceIndex);
+  const off = new VehiclePhysics(new CollisionWorld(), { at: () => ({ kind: "offroad" }), heightAt: () => 0 } as unknown as SurfaceIndex);
   off.place([0, 0], 0);
   const inp: DriveInput = { throttle: true, brake: false, left: false, right: false, handbrake: false };
   for (let i = 0; i < 60 * 20; i++) off.update(inp, 1 / 60);
@@ -262,6 +268,39 @@ check("mai dentro un edificio", r.insideHits === 0, `${r.insideHits} frame dentr
   }
   for (const d of details) console.log(`    ${d}`);
   check("missioni di consegna", delivered === 5 && inside === 0, `${delivered}/5 consegnate, ${failedM} fallite, ${inside} frame dentro edifici`);
+}
+
+// 7) Scogliere: dal ciglio verso il mare non si scende (pendio troppo ripido = muro)
+if (!terrain.isFlat) {
+  let tries = 0, fell = 0, under = 0;
+  const inp: DriveInput = { throttle: true, brake: false, left: false, right: false, handbrake: false };
+  for (const l of city.lines.filter((x) => x.kind === "cliff")) {
+    for (let k = 1; k < l.points.length; k += 3) {
+      const a = l.points[k - 1]!, b = l.points[k]!;
+      const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+      const tx = b[0] - a[0], tz = b[1] - a[1], tl = Math.hypot(tx, tz) || 1;
+      // le due normali: il lato più alto è l'altopiano, si parte da lì verso il basso
+      const n1: Vec2 = [-tz / tl, tx / tl];
+      const s = terrain.heightAt(mx + n1[0] * 12, mz + n1[1] * 12) > terrain.heightAt(mx - n1[0] * 12, mz - n1[1] * 12) ? 1 : -1;
+      const start: Vec2 = [mx + n1[0] * 12 * s, mz + n1[1] * 12 * s];
+      const top = terrain.heightAt(start[0], start[1]);
+      const low = terrain.heightAt(mx - n1[0] * 12 * s, mz - n1[1] * 12 * s);
+      // vicino a una strada carrabile la discesa può essere una rampa vera: si esclude
+      const nearRoad = city.graph.edges.some((e) => e.points.some((q) => Math.hypot(q[0] - start[0], q[1] - start[1]) < 25));
+      if (top - low < 8 || nearRoad || insideBuilding(start[0], start[1]) || surface.at(start).kind === "blocked") continue;
+      const ph = new VehiclePhysics(new CollisionWorld(), surface);
+      ph.place(start, Math.atan2(-n1[0] * s, -n1[1] * s));
+      let minY = Infinity;
+      for (let i = 0; i < 60 * 4; i++) {
+        ph.update(inp, 1 / 60);
+        minY = Math.min(minY, ph.y);
+        if (ph.y < surface.heightAt(ph.x, ph.z) - 0.1) under++;
+      }
+      tries++;
+      if (minY < top - 4) { fell++; console.log(`    discesa da [${start.map((v) => v.toFixed(0))}] quota ${top.toFixed(1)} → ${minY.toFixed(1)}, fine [${ph.x.toFixed(0)},${ph.z.toFixed(0)}]`); }
+    }
+  }
+  check("scogliere invalicabili", tries > 10 && fell === 0 && under === 0, `${tries} prove dal ciglio verso il mare, ${fell} discese, ${under} frame sotto il suolo`);
 }
 
 process.exit(failed ? 1 : 0);

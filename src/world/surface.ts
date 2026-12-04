@@ -98,6 +98,23 @@ export class SurfaceIndex {
     return best;
   }
 
+  /** Quota del terreno (impostata dopo aver caricato il rilievo; di default piatto). */
+  private terrainAt: (x: number, z: number) => number = () => 0;
+  /** Quota del piano dei moli. */
+  private pierTop = 0;
+
+  setGround(terrainAt: (x: number, z: number) => number, pierTop: number): void {
+    this.terrainAt = terrainAt;
+    this.pierTop = pierTop;
+  }
+
+  /** Quota su cui poggiano le ruote: terreno, oppure il piano dei moli se più alto. */
+  heightAt(x: number, z: number): number {
+    const h = this.terrainAt(x, z);
+    if (h < this.pierTop && this.piers.some((q) => inPoly(x, z, q))) return this.pierTop;
+    return h;
+  }
+
   at(p: Vec2): SurfaceInfo {
     const [x, z] = p;
     const road = this.roadAt(x, z);

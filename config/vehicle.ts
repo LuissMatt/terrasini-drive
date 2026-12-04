@@ -28,6 +28,10 @@ export const VEHICLE = {
   rollFactor: 0.018,
   maxRoll: 0.13,
 
+  /** Pendenze: quota della gravità che frena in salita/spinge in discesa, e pendenza massima (tan, ~35°). */
+  slopeGravity: 0.6,
+  maxSlope: 0.7,
+
   /** Collisione: due cerchi lungo l'asse del veicolo. */
   colliderRadius: 0.75,
   colliderOffset: 0.75,

@@ -3,8 +3,20 @@ import { GeometryBuilder } from "./geom";
 import { color } from "./palette";
 import type { Building } from "./types";
 
+/** Quote del terreno sotto un edificio: minima e massima sui vertici e sul baricentro. */
+function groundRange(b: Building, ground: (x: number, z: number) => number): [number, number] {
+  let lo = Infinity, hi = -Infinity, cx = 0, cz = 0;
+  for (const [x, z] of b.outline) {
+    const h = ground(x, z);
+    lo = Math.min(lo, h); hi = Math.max(hi, h);
+    cx += x; cz += z;
+  }
+  const hc = ground(cx / b.outline.length, cz / b.outline.length);
+  return [Math.min(lo, hc), Math.max(hi, hc)];
+}
+
 /** Tutti gli edifici di un chunk uniti in una sola geometria (una draw call). */
-export function buildBuildingsGeometry(buildings: Building[]): THREE.BufferGeometry | null {
+export function buildBuildingsGeometry(buildings: Building[], ground: (x: number, z: number) => number = () => 0): THREE.BufferGeometry | null {
   if (!buildings.length) return null;
   const gb = new GeometryBuilder();
   const tmp = new THREE.Color();
@@ -12,8 +24,10 @@ export function buildBuildingsGeometry(buildings: Building[]): THREE.BufferGeome
     const wall = color(b.color);
     // base delle pareti leggermente più scura: finta occlusione ambientale
     const bottom = tmp.copy(wall).multiplyScalar(0.72).clone();
-    gb.tag = b.height;
-    gb.prism(b.outline, b.holes, 0, b.height, wall, color(b.roof), bottom);
+    // sui pendii: fondamenta fino al punto più basso, piani contati dal punto più alto
+    const [lo, hi] = groundRange(b, ground);
+    gb.tag = [hi, hi + b.height];
+    gb.prism(b.outline, b.holes, lo - 0.4, hi + b.height, wall, color(b.roof), bottom);
   }
   return gb.build();
 }
@@ -29,21 +43,21 @@ export function createBuildingMaterial(): THREE.MeshLambertMaterial {
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", `#include <common>
-attribute float aTag;
+attribute vec2 aTag;
 varying vec3 vBPos;
 varying vec3 vBNor;
 varying float vTop;`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
-vBPos = position;
+vBPos = vec3(position.x, position.y - aTag.x, position.z); // quota rispetto al suolo dell'edificio
 vBNor = normal;
-vTop = aTag;`);
+vTop = aTag.y - aTag.x;`);
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
 varying vec3 vBPos;
 varying vec3 vBNor;
 varying float vTop;`)
       .replace("#include <color_fragment>", `#include <color_fragment>
-if (abs(vBNor.y) < 0.5 && vTop > 2.5) {
+if (abs(vBNor.y) < 0.5 && vTop > 2.5 && vBPos.y > 0.0) {
   float dist = length(vViewPosition);
   float fade = 1.0 - smoothstep(70.0, 160.0, dist);
   if (fade > 0.0) {

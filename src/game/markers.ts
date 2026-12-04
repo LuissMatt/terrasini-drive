@@ -52,7 +52,7 @@ export class MissionMarkers {
     this.group.visible = false;
   }
 
-  update(dt: number, target: Vec2 | null, kind: "pickup" | "deliver", vehicle: Vec2, ahead: Vec2 | null): void {
+  update(dt: number, target: Vec2 | null, kind: "pickup" | "deliver", vehicle: Vec2, ahead: Vec2 | null, targetY = 0, vehicleY = 0): void {
     if (!target) { this.hide(); return; }
     this.group.visible = true;
     this.t += dt;
@@ -61,8 +61,8 @@ export class MissionMarkers {
     this.ringMat.color.copy(c);
     this.arrowMat.color.copy(c);
     this.arrowMat.emissive.copy(c);
-    this.beam.position.set(target[0], 0, target[1]);
-    this.ring.position.set(target[0], 0.25, target[1]);
+    this.beam.position.set(target[0], targetY, target[1]);
+    this.ring.position.set(target[0], targetY + 0.25, target[1]);
     this.beamMat.opacity = 0.25 + 0.12 * Math.sin(this.t * 3);
     const s = 1 + 0.06 * Math.sin(this.t * 4);
     this.ring.scale.set(s, 1, s);
@@ -71,7 +71,7 @@ export class MissionMarkers {
     const dist = Math.hypot(target[0] - vehicle[0], target[1] - vehicle[1]);
     this.arrow.visible = dist > 15;
     const aim = ahead ?? target;
-    this.arrow.position.set(vehicle[0], 3.2 + 0.15 * Math.sin(this.t * 3), vehicle[1]);
+    this.arrow.position.set(vehicle[0], vehicleY + 3.2 + 0.15 * Math.sin(this.t * 3), vehicle[1]);
     this.arrow.rotation.y = Math.atan2(aim[0] - vehicle[0], aim[1] - vehicle[1]);
   }
 }

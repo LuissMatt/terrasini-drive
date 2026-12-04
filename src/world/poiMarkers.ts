@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { Poi } from "./types";
 
 /** Etichette 3D (sprite) sopra i POI. */
-export function buildPoiMarkers(pois: Poi[], height = 28): THREE.Group {
+export function buildPoiMarkers(pois: Poi[], ground: (x: number, z: number) => number = () => 0, height = 28): THREE.Group {
   const group = new THREE.Group();
   group.name = "poi-markers";
   for (const p of pois) {
@@ -30,7 +30,7 @@ export function buildPoiMarkers(pois: Poi[], height = 28): THREE.Group {
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, sizeAttenuation: false, fog: false }));
     const h = 0.045;
     sprite.scale.set((cv.width / cv.height) * h, h, 1);
-    sprite.position.set(p.pos[0], height, p.pos[1]);
+    sprite.position.set(p.pos[0], ground(p.pos[0], p.pos[1]) + height, p.pos[1]);
     sprite.center.set(0.5, 0);
     sprite.userData.poi = p.id;
     group.add(sprite);
