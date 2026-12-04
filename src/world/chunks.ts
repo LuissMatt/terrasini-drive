@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { buildBuildingsGeometry, createBuildingMaterial } from "./buildings";
 import type { CityLoader } from "./loader";
-import { buildRoadsGeometry } from "./roads";
+import { buildRoadsGeometry, createRoadMaterial } from "./roads";
 import type { ChunkData, ChunkRef } from "./types";
 
 export interface LoadedChunk {
@@ -28,7 +28,7 @@ export class ChunkManager {
   readonly group = new THREE.Group();
   readonly loaded = new Map<string, LoadedChunk>();
   readonly buildingMaterial = createBuildingMaterial();
-  readonly roadMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  readonly roadMaterial = createRoadMaterial();
   /** Altri materiali che seguono il wireframe di debug (es. il terreno). */
   readonly extraMaterials: THREE.MeshLambertMaterial[] = [];
   private pending = new Set<string>();
@@ -93,7 +93,7 @@ export class ChunkManager {
       m.castShadow = m.receiveShadow = this.opts.shadows;
       group.add(m);
     }
-    const rg = buildRoadsGeometry(data.roads, this.opts.ground);
+    const rg = buildRoadsGeometry(data.roads, this.opts.ground, data.buildings);
     if (rg) {
       const m = new THREE.Mesh(rg, this.roadMaterial);
       m.name = "roads";

@@ -7,7 +7,8 @@ export const COLORS = {
   skyMid: "#9fcde6",
   /** Foschia marina all'orizzonte (anche colore della nebbia). */
   horizon: "#dfe9ea",
-  ground: "#d8cba8",
+  /** Terra mediterranea un po' olivastra: ben distinta dagli intonaci color sabbia. */
+  ground: "#a99d78",
   sea: "#2fb7c0",
   seaDeep: "#1d8fa6",
   sun: "#ffe2b8",
@@ -44,7 +45,7 @@ export const AREA_COLORS: Partial<Record<AreaKind, string>> = {
   farmland: "#c8bf86",
   cemetery: "#a8b88a",
   harbour: "#cdc6b8",
-  square: "#dccaa4",
+  square: "#d2c9b6",
   island: "#c9b48c",
   water: COLORS.sea,
   // residential/other: si lascia il colore del terreno

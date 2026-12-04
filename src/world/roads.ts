@@ -1,7 +1,28 @@
-import type * as THREE from "three";
-import { GeometryBuilder } from "./geom";
-import { color, ROAD_COLORS, ROAD_LAYER } from "./palette";
-import type { Road, Vec2 } from "./types";
+import * as THREE from "three";
+import { NOISE_GLSL } from "./noise";
+import { ROAD_LAYER } from "./palette";
+import type { Building, Road, Vec2 } from "./types";
+
+/**
+ * Strade: nastri sul terreno con un solo materiale procedurale (una draw call per chunk).
+ * Ogni vertice porta `aRoad = (u, v, tipo, semilarghezza)`: u = distanza trasversale dall'asse (m),
+ * v = distanza lungo la strada (m). Lo shader disegna asfalto con grana e mezzeria, basolato,
+ * sterrato, lastricato, marciapiedi e cordoli.
+ */
+export const SURF = {
+  asphalt: 0,
+  basolato: 1,
+  dirt: 2,
+  paving: 3,
+  sidewalk: 4,
+  kerb: 5,
+  asphaltLine: 6,
+} as const;
+
+/** Centro storico: entro questo raggio da Piazza Duomo (origine) le vie strette sono in basolato. */
+const CENTRO_RADIUS = 270;
+/** Altezza del marciapiede sopra la carreggiata (m). */
+export const KERB_H = 0.15;
 
 /** Infittisce una polilinea (segmenti ≤ `max` m) perché il nastro segua il terreno. */
 function densify(pts: Vec2[], max: number): Vec2[] {
@@ -14,19 +35,284 @@ function densify(pts: Vec2[], max: number): Vec2[] {
   return out;
 }
 
-/** Quota di una strada: piccoli scalini per tipo, così gli incroci non sfarfallano. */
-export const roadY = (r: Road): number => 0.06 + ROAD_LAYER[r.kind] * 0.012;
+/** Linea parallela a distanza d (positiva = a sinistra della direzione), con mitra limitata. */
+function offsetLine(points: Vec2[], d: number): Vec2[] {
+  const out: Vec2[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i]!;
+    const prev = points[Math.max(0, i - 1)]!, next = points[Math.min(points.length - 1, i + 1)]!;
+    let d1x = p[0] - prev[0], d1z = p[1] - prev[1];
+    let d2x = next[0] - p[0], d2z = next[1] - p[1];
+    const l1 = Math.hypot(d1x, d1z) || 1, l2 = Math.hypot(d2x, d2z) || 1;
+    d1x /= l1; d1z /= l1; d2x /= l2; d2z /= l2;
+    if (i === 0) { d1x = d2x; d1z = d2z; }
+    if (i === points.length - 1) { d2x = d1x; d2z = d1z; }
+    let nx = -(d1z + d2z), nz = d1x + d2x;
+    const nl = Math.hypot(nx, nz);
+    if (nl < 1e-6) { nx = -d1z; nz = d1x; } else { nx /= nl; nz /= nl; }
+    const cos = nx * -d1z + nz * d1x;
+    const m = d / Math.max(cos, 0.5);
+    out.push([p[0] + nx * m, p[1] + nz * m]);
+  }
+  return out;
+}
 
-/** Tutte le strade di un chunk come nastri in una sola geometria. */
-export function buildRoadsGeometry(roads: Road[], ground: ((x: number, z: number) => number) | null = null): THREE.BufferGeometry | null {
+/** Quota di una strada sopra il terreno: piccoli scalini per tipo, così gli incroci non sfarfallano. */
+export const roadY = (r: Road): number => 0.16 + ROAD_LAYER[r.kind] * 0.012;
+
+/** Tipo di superficie di una strada. */
+export function roadSurface(r: Road): number {
+  if (r.kind === "track") return SURF.dirt;
+  if (r.kind === "footway") return SURF.paving;
+  const p = r.points[Math.floor(r.points.length / 2)]!;
+  const centro = Math.hypot(p[0], p[1]) < CENTRO_RADIUS;
+  if (r.kind === "pedestrian" || r.kind === "living_street") return centro ? SURF.basolato : SURF.paving;
+  if (centro && r.width <= 6 && r.kind !== "primary" && r.kind !== "secondary") return SURF.basolato;
+  if ((r.kind === "secondary" || r.kind === "primary" || r.kind === "tertiary") && r.width >= 7) return SURF.asphaltLine;
+  return SURF.asphalt;
+}
+
+/** Larghezza del marciapiede (0 = niente): solo strade asfaltate in zona abitata. */
+function sidewalkWidth(r: Road, surf: number): number {
+  if (surf !== SURF.asphalt && surf !== SURF.asphaltLine) return 0;
+  if (r.kind === "secondary" || r.kind === "primary" || r.kind === "tertiary") return 1.6;
+  if (r.kind === "residential" || r.kind === "unclassified") return 1.2;
+  return 0;
+}
+
+/** Punti dei muri degli edifici su una griglia (per sapere se una strada è in zona abitata). */
+class NearIndex {
+  private cells = new Map<number, Vec2[]>();
+  constructor(private readonly cs: number) {}
+  private k(ix: number, iz: number) { return (ix + 30000) * 60000 + (iz + 30000); }
+  add(p: Vec2) {
+    const k = this.k(Math.floor(p[0] / this.cs), Math.floor(p[1] / this.cs));
+    let l = this.cells.get(k);
+    if (!l) this.cells.set(k, (l = []));
+    l.push(p);
+  }
+  any(p: Vec2, r: number): boolean {
+    const ix = Math.floor(p[0] / this.cs), iz = Math.floor(p[1] / this.cs), n = Math.ceil(r / this.cs);
+    for (let a = -n; a <= n; a++) for (let b = -n; b <= n; b++) {
+      for (const q of this.cells.get(this.k(ix + a, iz + b)) ?? []) if (Math.hypot(q[0] - p[0], q[1] - p[1]) < r) return true;
+    }
+    return false;
+  }
+}
+
+function distToPolyline(p: Vec2, pts: Vec2[]): number {
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1]!, b = pts[i]!;
+    const dx = b[0] - a[0], dz = b[1] - a[1];
+    const l2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2));
+    best = Math.min(best, Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t));
+  }
+  return best;
+}
+
+class RoadMeshBuilder {
+  pos: number[] = [];
+  nor: number[] = [];
+  att: number[] = [];
+
+  /** Triangolo con normale propria; `up` = orienta verso l'alto, altrimenti verso `face`. */
+  tri(P: THREE.Vector3, Q: THREE.Vector3, R: THREE.Vector3, a: number[][], face?: Vec2): void {
+    const ux = Q.x - P.x, uy = Q.y - P.y, uz = Q.z - P.z, wx = R.x - P.x, wy = R.y - P.y, wz = R.z - P.z;
+    let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+    const l = Math.hypot(nx, ny, nz);
+    if (l < 1e-9) return;
+    nx /= l; ny /= l; nz /= l;
+    const flip = face ? nx * face[0] + nz * face[1] < 0 : ny < 0;
+    const vs = flip ? [P, R, Q] : [P, Q, R];
+    const as = flip ? [a[0]!, a[2]!, a[1]!] : a;
+    if (flip) { nx = -nx; ny = -ny; nz = -nz; }
+    for (let i = 0; i < 3; i++) {
+      const v = vs[i]!;
+      this.pos.push(v.x, v.y, v.z);
+      this.nor.push(nx, ny, nz);
+      this.att.push(...as[i]!);
+    }
+  }
+
+  build(): THREE.BufferGeometry | null {
+    if (!this.pos.length) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(this.nor, 3));
+    g.setAttribute("aRoad", new THREE.Float32BufferAttribute(this.att, 4));
+    g.computeBoundingSphere();
+    g.computeBoundingBox();
+    return g;
+  }
+}
+
+/** Tutte le strade di un chunk, con marciapiedi e cordoli, in una sola geometria. */
+export function buildRoadsGeometry(
+  roads: Road[], ground: (x: number, z: number) => number = () => 0, buildings: Building[] = [],
+): THREE.BufferGeometry | null {
   if (!roads.length) return null;
-  const gb = new GeometryBuilder();
-  gb.ground = ground;
+  const mb = new RoadMeshBuilder();
+  const V = (p: Vec2, y: number) => new THREE.Vector3(p[0], ground(p[0], p[1]) + y, p[1]);
+
+  const near = new NearIndex(10);
+  for (const b of buildings) {
+    const o = b.outline;
+    for (let i = 0; i < o.length; i++) {
+      const a = o[i]!, c = o[(i + 1) % o.length]!;
+      const n = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / 4));
+      for (let k = 0; k < n; k++) near.add([a[0] + ((c[0] - a[0]) * k) / n, a[1] + ((c[1] - a[1]) * k) / n]);
+    }
+  }
+  const others = roads.filter((r) => r.kind !== "footway");
+
   const sorted = roads.slice().sort((a, b) => ROAD_LAYER[a.kind] - ROAD_LAYER[b.kind]);
   for (const r of sorted) {
-    const pts = ground ? densify(r.points, 2.5) : r.points;
-    // sul terreno un po' più su: i triangoli del suolo e del nastro non coincidono tra un vertice e l'altro
-    gb.ribbon(pts, r.width, roadY(r) + (ground ? 0.1 : 0), color(ROAD_COLORS[r.kind]));
+    const pts = densify(r.points, 2.5);
+    if (pts.length < 2) continue;
+    const surf = roadSurface(r);
+    const y = roadY(r);
+    const hw = r.width / 2;
+    const s: number[] = [0];
+    for (let i = 1; i < pts.length; i++) s.push(s[i - 1]! + Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]));
+    const L = offsetLine(pts, hw), R = offsetLine(pts, -hw);
+    for (let i = 1; i < pts.length; i++) {
+      const a = (u: number, k: number) => [u, s[k]!, surf, hw];
+      const l0 = V(L[i - 1]!, y), l1 = V(L[i]!, y), r0 = V(R[i - 1]!, y), r1 = V(R[i]!, y);
+      mb.tri(l0, l1, r1, [a(hw, i - 1), a(hw, i), a(-hw, i)]);
+      mb.tri(l0, r1, r0, [a(hw, i - 1), a(-hw, i), a(-hw, i - 1)]);
+    }
+    // estremi arrotondati (raccordi agli incroci), senza mezzeria
+    const capSurf = surf === SURF.asphaltLine ? SURF.asphalt : surf;
+    for (const k of [0, pts.length - 1]) {
+      const c = pts[k]!, seg = 10;
+      const q0 = pts[k === 0 ? 0 : k - 1]!, q1 = pts[k === 0 ? 1 : k]!;
+      const dl = Math.hypot(q1[0] - q0[0], q1[1] - q0[1]) || 1;
+      const dx = (q1[0] - q0[0]) / dl, dz = (q1[1] - q0[1]) / dl;
+      // coordinate (u, v) della strada prolungate nel raccordo: il disegno resta continuo
+      const at = (p: Vec2) => [(p[0] - c[0]) * -dz + (p[1] - c[1]) * dx, s[k]! + (p[0] - c[0]) * dx + (p[1] - c[1]) * dz, capSurf, hw];
+      for (let j = 0; j < seg; j++) {
+        const a0 = (j / seg) * Math.PI * 2, a1 = ((j + 1) / seg) * Math.PI * 2;
+        const p0: Vec2 = [c[0] + Math.cos(a0) * hw, c[1] + Math.sin(a0) * hw];
+        const p1: Vec2 = [c[0] + Math.cos(a1) * hw, c[1] + Math.sin(a1) * hw];
+        mb.tri(V(c, y - 0.004), V(p0, y - 0.004), V(p1, y - 0.004), [at(c), at(p0), at(p1)]);
+      }
+    }
+
+    // marciapiedi rialzati con cordolo, ai due lati, dove ci sono case e nessun'altra strada
+    const sw = sidewalkWidth(r, surf);
+    if (!sw) continue;
+    const blocked = (p: Vec2) => {
+      for (const o of others) {
+        if (o === r) continue;
+        if (distToPolyline(p, o.points) < o.width / 2 + 0.3) return true;
+      }
+      return false;
+    };
+    for (const side of [1, -1]) {
+      const inner = offsetLine(pts, side * hw), outer = offsetLine(pts, side * (hw + sw));
+      for (let i = 1; i < pts.length; i++) {
+        const mid: Vec2 = [(outer[i - 1]![0] + outer[i]![0]) / 2, (outer[i - 1]![1] + outer[i]![1]) / 2];
+        if (!near.any(mid, 16)) continue;
+        if (blocked(outer[i - 1]!) || blocked(outer[i]!) || blocked(inner[i - 1]!) || blocked(inner[i]!)) continue;
+        const top = y + KERB_H;
+        const i0 = V(inner[i - 1]!, top), i1 = V(inner[i]!, top), o0 = V(outer[i - 1]!, top), o1 = V(outer[i]!, top);
+        const A = (u: number, k: number) => [u, s[k]!, SURF.sidewalk, sw];
+        mb.tri(i0, i1, o1, [A(0, i - 1), A(0, i), A(sw, i)]);
+        mb.tri(i0, o1, o0, [A(0, i - 1), A(sw, i), A(sw, i - 1)]);
+        // cordolo: faccia verticale verso la carreggiata
+        const b0 = V(inner[i - 1]!, y - 0.05), b1 = V(inner[i]!, y - 0.05);
+        const face: Vec2 = [pts[i]![0] - inner[i]![0], pts[i]![1] - inner[i]![1]];
+        const K = (h: number, k: number) => [h, s[k]!, SURF.kerb, sw];
+        mb.tri(b0, b1, i1, [K(0, i - 1), K(0, i), K(1, i)], face);
+        mb.tri(b0, i1, i0, [K(0, i - 1), K(1, i), K(1, i - 1)], face);
+      }
+    }
   }
-  return gb.build();
+  return mb.build();
+}
+
+/** Materiale unico delle strade: colori e disegni procedurali per tipo di superficie. */
+export function createRoadMaterial(): THREE.MeshLambertMaterial {
+  const mat = new THREE.MeshLambertMaterial({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", `#include <common>
+attribute vec4 aRoad;
+varying vec4 vRoad;
+varying vec2 vWP;`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+vRoad = aRoad;
+vWP = position.xz;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", `#include <common>
+varying vec4 vRoad;
+varying vec2 vWP;
+${NOISE_GLSL}
+vec3 srgb(vec3 c) { return pow(c, vec3(2.2)); }
+// lastre/pietre su una griglia (coordinate in metri, misura della pietra), giunti scuri: 1 = pietra
+float stones(vec2 p, vec2 size, out vec2 id) {
+  vec2 q = p / size;
+  q.x += step(1.0, mod(floor(q.y), 2.0)) * 0.5; // file sfalsate
+  id = floor(q);
+  vec2 f = fract(q);
+  vec2 w = fwidth(q) * 0.8 + 0.0001;
+  vec2 j = 0.045 / size;
+  float sx = smoothstep(j.x - w.x, j.x + w.x, f.x) * (1.0 - smoothstep(1.0 - j.x - w.x, 1.0 - j.x + w.x, f.x));
+  float sy = smoothstep(j.y - w.y, j.y + w.y, f.y) * (1.0 - smoothstep(1.0 - j.y - w.y, 1.0 - j.y + w.y, f.y));
+  // da lontano il disegno sfuma nel colore medio
+  float far = smoothstep(0.25, 0.6, max(w.x, w.y));
+  return mix(sx * sy, 0.82, far);
+}`)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+{
+  float code = floor(vRoad.z + 0.5);
+  float u = vRoad.x, v = vRoad.y, hw = vRoad.w;
+  float grain = vnoise(vWP * 9.0) * 0.6 + vnoise(vWP * 23.0) * 0.4;
+  float blotch = fbm2(vWP * 0.12);
+  vec3 c;
+  vec2 id;
+  if (code < 0.5 || code > 5.5) {
+    // asfalto: grigio scuro con grana, rappezzi, bordi più scuri e polverosi
+    c = srgb(vec3(0.37, 0.37, 0.38)) * (0.80 + 0.35 * grain) * (0.85 + 0.3 * blotch);
+    float edge = smoothstep(hw - 0.6, hw, abs(u));
+    c = mix(c, srgb(vec3(0.45, 0.42, 0.37)), edge * 0.45);
+    if (code > 5.5) {
+      float wu = fwidth(u) * 0.8 + 0.001, wv = fwidth(v) * 0.8 + 0.001;
+      float line = band(-0.07, 0.07, u, wu) * band(0.0, 3.0, mod(v, 7.0), wv);
+      line *= 0.55 + 0.45 * vnoise(vWP * 3.0); // vernice consumata
+      c = mix(c, srgb(vec3(0.88, 0.86, 0.80)), line);
+    }
+  } else if (code < 1.5) {
+    // basolato di pietra lavica, posato lungo la via
+    float st = stones(vec2(v, u + 50.0), vec2(0.9, 0.55), id);
+    float tone = 0.82 + 0.3 * n_hash(id);
+    vec3 stone = srgb(vec3(0.47, 0.45, 0.42)) * tone * (0.9 + 0.2 * grain);
+    c = mix(srgb(vec3(0.24, 0.23, 0.21)), stone, st);
+  } else if (code < 2.5) {
+    // sterrato: terra battuta con sassolini
+    c = srgb(vec3(0.62, 0.53, 0.40)) * (0.78 + 0.4 * grain) * (0.85 + 0.3 * blotch);
+    float track = smoothstep(0.25, 0.0, abs(abs(u) - hw * 0.45)) * 0.12;
+    c *= 1.0 - track;
+  } else if (code < 3.5) {
+    // lastricato chiaro (zone pedonali)
+    float st = stones(vWP, vec2(0.6, 0.6), id);
+    vec3 stone = srgb(vec3(0.80, 0.76, 0.68)) * (0.9 + 0.15 * n_hash(id)) * (0.94 + 0.1 * grain);
+    c = mix(srgb(vec3(0.58, 0.55, 0.49)), stone, st);
+  } else if (code < 4.5) {
+    // marciapiede: mattonelle grigie, cordolo chiaro lungo il bordo della carreggiata
+    float st = stones(vWP, vec2(0.4, 0.4), id);
+    vec3 tile = srgb(vec3(0.66, 0.63, 0.58)) * (0.92 + 0.12 * n_hash(id)) * (0.94 + 0.1 * grain);
+    c = mix(srgb(vec3(0.48, 0.46, 0.42)), tile, st);
+    float wu = fwidth(u) * 0.8 + 0.001;
+    c = mix(srgb(vec3(0.85, 0.83, 0.78)) * (0.92 + 0.1 * grain), c, smoothstep(0.22 - wu, 0.22 + wu, u));
+  } else {
+    // faccia del cordolo
+    c = srgb(vec3(0.80, 0.78, 0.73)) * (0.88 + 0.15 * grain);
+  }
+  diffuseColor.rgb = c;
+}`);
+  };
+  return mat;
 }

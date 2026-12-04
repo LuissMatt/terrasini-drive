@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { NOISE_GLSL } from "./noise";
 import { AREA_COLORS, AREA_LAYER, COLORS } from "./palette";
 import type { CityData, TerrainRef } from "./types";
 
@@ -188,6 +189,25 @@ export class TerrainTiles {
     const Wm = (ref.nx - 1) * ref.step, Hm = (ref.nz - 1) * ref.step;
     this.uv = (x, z) => [(x - ref.x0) / Wm, 1 - (z - ref.z0) / Hm];
     this.material = new THREE.MeshLambertMaterial({ map: groundTexture(city, ref, opts.metersPerPx), vertexColors: true });
+    // grana fine del terreno e macchie ampie (erba secca più verde, terra più bruna), calcolate nello shader
+    this.material.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vWP;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWP = position.xz;");
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", `#include <common>
+varying vec2 vWP;
+${NOISE_GLSL}`)
+        .replace("#include <color_fragment>", `#include <color_fragment>
+{
+  float grain = vnoise(vWP * 3.1) * 0.55 + vnoise(vWP * 11.0) * 0.45;
+  float blotch = fbm2(vWP * 0.045);
+  float fw = fwidth(vWP.x * 3.1);
+  grain = mix(grain, 0.5, smoothstep(0.3, 1.0, fw));
+  diffuseColor.rgb *= (0.84 + 0.3 * grain) * (0.9 + 0.2 * blotch);
+  diffuseColor.rgb *= mix(vec3(1.06, 0.98, 0.9), vec3(0.94, 1.03, 0.92), smoothstep(0.35, 0.7, fbm2(vWP * 0.02 + 7.0)));
+}`);
+    };
     this.per = Math.max(1, Math.round(opts.tileSize / ref.step));
     this.group.add(this.buildFar());
   }
