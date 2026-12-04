@@ -9,6 +9,9 @@ html, body {
   user-select: none;
   touch-action: none;
   overscroll-behavior: none;
+  -webkit-touch-callout: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 #game {
@@ -90,12 +93,27 @@ html, body {
   bottom: max(18px, env(safe-area-inset-bottom));
   align-items: flex-end;
 }
-.tc-top { right: max(16px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 156px); }
+/* clacson / telecamera / mappa: in riga sopra le frecce dello sterzo (lì lo schermo è libero) */
+.tc-top {
+  gap: 10px;
+  left: max(16px, env(safe-area-inset-left));
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 86px + 12px);
+}
 .tc-steer { width: 86px; height: 86px; font-size: 32px; }
 .tc-pedal { width: 92px; }
 .tc-gas { height: 150px; background: rgba(40, 110, 50, 0.45); }
 .tc-brake { height: 100px; background: rgba(150, 40, 30, 0.45); }
-.tc-small { width: 56px; height: 56px; font-size: 24px; border-radius: 50%; }
+.tc-small { width: 52px; height: 52px; font-size: 22px; border-radius: 50%; }
+/* telefoni bassi in orizzontale (es. 360–420 px di altezza con le barre del browser) */
+@media (max-height: 430px) {
+  .tc-steer { width: 74px; height: 74px; font-size: 28px; }
+  .tc-pedal { width: 84px; }
+  .tc-gas { height: 120px; }
+  .tc-brake { height: 84px; }
+  .tc-small { width: 44px; height: 44px; font-size: 19px; }
+  .tc-top { gap: 8px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 74px + 10px); }
+  .tc-left, .tc-right { bottom: max(12px, env(safe-area-inset-bottom)); }
+}
 body.touch .hint { display: none; }
 body.touch .attribution { bottom: auto; top: 6px; right: auto; left: 6px; }
 
@@ -177,8 +195,7 @@ body.touch .attribution { bottom: auto; top: 6px; right: auto; left: 6px; }
   font-size: 20px; background: #fffaf0; cursor: pointer; box-shadow: 0 2px 8px #0005;
 }
 
-/* touch: pulsanti piccoli sotto la minimappa, attribuzione sotto il tachimetro */
-body.touch .tc-top { top: calc(max(10px, env(safe-area-inset-top)) + 140px); }
+/* touch: attribuzione sotto il tachimetro */
 body.touch .attribution { top: auto; left: 50%; right: auto; transform: translateX(-50%); bottom: 2px; font-size: 9px; }
 body.touch .hud-speed { bottom: 18px; transform: translateX(-50%) scale(0.85); transform-origin: bottom center; }
 body.touch .hud-street { font-size: 14px; }

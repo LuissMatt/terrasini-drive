@@ -187,7 +187,8 @@ async function start(): Promise<void> {
   scene.add(markers.group);
 
   const hud = new Hud();
-  const minimap = new Minimap(mapImage, setup.isMobile ? 130 : 170);
+  const touchMode = setup.isMobile || params.has("touch");
+  const minimap = new Minimap(mapImage, touchMode ? 130 : 170);
   hud.root.appendChild(minimap.el);
   const bigMap = new BigMap(mapImage, city);
   hud.root.appendChild(bigMap.el);
@@ -207,7 +208,7 @@ async function start(): Promise<void> {
     if (a === "horn") sound.beep();
     if (a === "map") bigMap.toggle();
   });
-  if (setup.isMobile || params.has("touch")) {
+  if (touchMode) {
     document.body.classList.add("touch");
     createTouchControls(input);
   }
