@@ -243,8 +243,12 @@ CC0 o dell'autore.
   palme, lampioni, cassonetti. Tutto con InstancedMesh.
 - ✅ **7.5 Vita dinamica.** Traffico sul grafo stradale (auto, Ape, autobus) con precedenza e distanza di
   sicurezza; pedoni come sprite billboard animati sui marciapiedi.
-- **7.6 HUD.** Nome della via con quartiere/contrada, orologio di gioco con ciclo giorno/notte, soldi guadagnati
+- ✅ **7.6 HUD.** Nome della via con quartiere/contrada, orologio di gioco con ciclo giorno/notte, soldi guadagnati
   con le consegne.
+  Note: un giorno di gioco dura 24 minuti (si parte alle 7:15, `?time=` per provare altre ore); di notte si
+  accendono finestre, vetrine e lampioni. La zona viene dai nomi OSM (località, spiagge, porto); dove non ce ne
+  sono si mostra "Centro storico" nel centro e il nome del paese altrove: OSM nel riquadro ha una sola località
+  (Magaggiari). Compenso di una consegna: 2,50 € + 1 € ogni 300 m + 4 centesimi per secondo avanzato.
 
 ---
 

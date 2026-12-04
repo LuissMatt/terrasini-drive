@@ -114,6 +114,8 @@ export interface CityData {
   graph: { nodes: GraphNode[]; edges: GraphEdge[] };
   chunks: ChunkRef[];
   trees?: Tree[];
+  /** Nomi di zona (località, spiagge, porto) per l'HUD. */
+  places?: Place[];
 }
 
 export interface ChunkData {
@@ -125,3 +127,5 @@ export interface ChunkData {
 }
 
 export const chunkKey = (cx: number, cz: number): string => `${cx}_${cz}`;
+
+export interface Place { name: string; kind: "place" | "beach" | "harbour"; p: Vec2 }

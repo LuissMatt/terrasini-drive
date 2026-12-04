@@ -4,6 +4,14 @@ export class Hud {
   private readonly speedValue: HTMLElement;
   private readonly speedArc: SVGPathElement;
   private readonly street: HTMLElement;
+  private readonly streetName: HTMLElement;
+  private readonly zone: HTMLElement;
+  private readonly clockIcon: HTMLElement;
+  private readonly clockTime: HTMLElement;
+  private readonly money: HTMLElement;
+  private lastZone = "";
+  private lastClock = "";
+  private lastMoney = -1;
   private readonly mission: HTMLElement;
   private readonly missionTitle: HTMLElement;
   private readonly missionDetail: HTMLElement;
@@ -32,7 +40,11 @@ export class Hud {
         </div>
         <div class="hud-pois" title="Luoghi scoperti">📍 <span></span></div>
       </div>
-      <div class="hud-street"></div>
+      <div class="hud-street"><div class="hud-street-name"></div><div class="hud-zone"></div></div>
+      <div class="hud-topright">
+        <div class="hud-clock"><span class="hud-clock-icon">☀</span><span class="hud-clock-time">--:--</span></div>
+        <div class="hud-money" title="Guadagni delle consegne"></div>
+      </div>
       <div class="hud-speed">
         <svg viewBox="0 0 120 80" aria-hidden="true">
           <path class="hud-speed-bg" d="M 14 70 A 50 50 0 1 1 106 70" />
@@ -46,6 +58,11 @@ export class Hud {
     this.speedValue = q(".hud-speed-value");
     this.speedArc = q(".hud-speed-fg");
     this.street = q(".hud-street");
+    this.streetName = q(".hud-street-name");
+    this.zone = q(".hud-zone");
+    this.clockIcon = q(".hud-clock-icon");
+    this.clockTime = q(".hud-clock-time");
+    this.money = q(".hud-money");
     this.mission = q(".hud-mission");
     this.missionTitle = q(".hud-mission-title");
     this.missionDetail = q(".hud-mission-detail");
@@ -75,11 +92,34 @@ export class Hud {
     this.speedArc.style.strokeDashoffset = `${this.arcLength * (1 - f)}`;
   }
 
-  setStreet(name: string): void {
-    if (name === this.lastStreet) return;
-    this.lastStreet = name;
-    this.street.textContent = name;
-    this.street.classList.toggle("hidden", !name);
+  setStreet(name: string, zone = ""): void {
+    if (name !== this.lastStreet) {
+      this.lastStreet = name;
+      this.streetName.textContent = name;
+      this.streetName.classList.toggle("hidden", !name);
+    }
+    if (zone !== this.lastZone) {
+      this.lastZone = zone;
+      this.zone.textContent = zone;
+    }
+    this.street.classList.toggle("hidden", !name && !zone);
+  }
+
+  /** Orologio di gioco (ore 0..24). */
+  setClock(hours: number): void {
+    const m = Math.floor((((hours % 24) + 24) % 24) * 60);
+    const txt = `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    if (txt === this.lastClock) return;
+    this.lastClock = txt;
+    this.clockTime.textContent = txt;
+    const h = m / 60;
+    this.clockIcon.textContent = h >= 6.3 && h < 19.6 ? "☀" : h >= 5 && h < 21 ? "⛅" : "☾";
+  }
+
+  setMoney(text: string, cents: number): void {
+    if (cents === this.lastMoney) return;
+    this.lastMoney = cents;
+    this.money.textContent = text;
   }
 
   setMuted(m: boolean): void {

@@ -1,7 +1,7 @@
 import earcut from "earcut";
 import * as THREE from "three";
 import { ATLAS } from "./facadeAtlas";
-import { NOISE_GLSL } from "./noise";
+import { NIGHT, NOISE_GLSL } from "./noise";
 import { color } from "./palette";
 import type { Building, Ring, Road, Vec2 } from "./types";
 
@@ -392,6 +392,7 @@ export function createBuildingMaterial(detailDist = 400, atlas: { value: THREE.T
   const D1 = detailDist.toFixed(1), D0 = (detailDist * 0.55).toFixed(1);
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.tFacade = atlas;
+    sh.uniforms.uNight = NIGHT;
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", `#include <common>
 attribute vec2 aTag;
@@ -412,6 +413,7 @@ varying vec3 vNrm;
 varying vec2 vTagV;
 varying vec4 vFac;
 uniform sampler2D tFacade;
+uniform float uNight;
 ${NOISE_GLSL}
 ${IHASH_GLSL}
 ${TILES_GLSL}
@@ -461,6 +463,14 @@ float slats(float y, float period, float wy) {
         vec2 cont = vec2(u / ${ATLAS.bayWidth.toFixed(1)} / ${ATLAS.cols}.0, y / ${F} / ${ATLAS.rows}.0);
         vec4 tex = textureGrad(tFacade, uv, dFdx(cont), dFdy(cont));
         c = mix(c, tex.rgb * (0.94 + 0.1 * grain), tex.a * fade);
+        // di notte: vetri accesi in una finestra su tre, sempre nelle vetrine dei negozi
+        if (uNight > 0.01) {
+          // vetro: scuro e appena azzurrato (non le cornici grigie, non le insegne colorate)
+          float ratio = tex.b / (tex.r + 0.002);
+          float glassy = tex.a * (1.0 - smoothstep(0.08, 0.14, dot(tex.rgb, vec3(0.333)))) * step(1.45, ratio) * step(ratio, 4.0);
+          float on = tile >= 21.0 && tile != 22.0 && tile != 23.0 ? 1.0 : step(ih(seed, col, fl * 8.0 + 9.0), 0.36);
+          totalEmissiveRadiance += vec3(1.0, 0.68, 0.32) * 0.8 * on * glassy * fade * uNight;
+        }
       }
     }
     // sporco in basso: umidità e schizzi

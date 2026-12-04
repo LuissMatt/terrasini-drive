@@ -24,3 +24,6 @@ float band(float lo, float hi, float x, float w) {
   return smoothstep(lo - w, lo + w, x) * (1.0 - smoothstep(hi - w, hi + w, x));
 }
 `;
+
+/** Quanto è notte (0..1), condiviso dai materiali che si accendono col buio (finestre, lampioni). */
+export const NIGHT = { value: 0 };

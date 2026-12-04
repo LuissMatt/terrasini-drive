@@ -57,7 +57,8 @@ Parametri URL:
 - `?play` — salta il menu e parte subito.
 - `?quality=low|medium|high` — forza un preset grafico (vedi sotto).
 - `?noshadows` — disattiva le ombre.
-- `?nodetails`, `?nolife` (niente traffico né pedoni) — nasconde balconi, arredo e alberi.
+- `?nodetails` — nasconde balconi, arredo e alberi; `?nolife` — niente traffico né pedoni.
+- `?time=21.5` — ora di partenza del gioco (predefinita 7:15; un giorno dura 24 minuti).
 
 ## Dati
 

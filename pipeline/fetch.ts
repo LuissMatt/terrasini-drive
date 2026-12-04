@@ -50,6 +50,7 @@ export function buildQuery(): string {
   node["natural"="tree"];
   way["natural"="tree_row"];
   node["highway"="street_lamp"];
+  node["place"~"^(suburb|quarter|neighbourhood|locality|hamlet|village|isolated_dwelling)$"];
 );
 out body;
 >;

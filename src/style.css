@@ -154,6 +154,21 @@ body.touch .attribution { bottom: auto; top: 6px; right: auto; left: 6px; }
   position: absolute; top: max(10px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
   font-weight: 700; font-size: 16px; white-space: nowrap; max-width: 36vw; overflow: hidden; text-overflow: ellipsis;
 }
+.hud-street { text-align: center; padding: 6px 14px; }
+.hud-zone { font-size: 12px; font-style: italic; font-weight: 600; color: #b5476b; }
+.hud-street-name.hidden + .hud-zone { font-size: 14px; }
+.hud-topright {
+  position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + var(--map-size, 170px) + 8px);
+  right: max(10px, env(safe-area-inset-right)); display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+}
+.hud-clock, .hud-money {
+  background: rgba(255, 250, 240, 0.9); border-radius: 12px; box-shadow: 0 2px 6px #0003; padding: 4px 10px;
+  font-weight: 800; font-variant-numeric: tabular-nums; color: #3a2a1c;
+}
+.hud-clock { font-size: 18px; display: flex; gap: 6px; align-items: center; }
+.hud-clock-icon { font-size: 15px; color: #e09a1a; }
+.hud-money { font-size: 15px; color: #2f7d3a; }
+body.touch .hud-topright { --map-size: 130px; }
 .minimap {
   position: absolute; top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right));
   border-radius: 50%; box-shadow: 0 3px 10px #0004;

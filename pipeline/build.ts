@@ -10,7 +10,7 @@ import { gzipSync } from "node:zlib";
 import { simplify, polygon as turfPolygon } from "@turf/turf";
 import { CITY } from "../config/city.ts";
 import { CURATED_POIS } from "../config/pois.ts";
-import type {
+import type { Place,
   Area, AreaKind, Building, BuildingKind, ChunkData, ChunkRef, CityData, GraphEdge, GraphNode,
   Line, Poi, Ring, Road, RoadKind, Vec2,
   Tree,
@@ -1078,6 +1078,28 @@ const trees: Tree[] = [];
   }
 }
 
+// ───────────────────────────── Zone ─────────────────────────────
+// Nomi di zona per l'HUD (quartiere/contrada): località OSM, spiagge, porto. Solo dati OSM.
+const places: Place[] = [];
+for (const e of raw.elements) {
+  const t = e.tags;
+  if (!t?.name) continue;
+  let kind: Place["kind"] | null = null;
+  if (t.place && t.place !== "square" && t.place !== "islet") kind = "place";
+  else if (t.natural === "beach") kind = "beach";
+  else if (t.leisure === "marina" || t.harbour) kind = "harbour";
+  if (!kind) continue;
+  let p: Vec2 | null = null;
+  if (e.type === "node") p = project(e.lat, e.lon);
+  else if (e.type === "way") {
+    const pts = wayPoints(e);
+    if (pts.length) p = [pts.reduce((a, q) => a + q[0], 0) / pts.length, pts.reduce((a, q) => a + q[1], 0) / pts.length];
+  }
+  if (!p || places.some((o) => o.name === t.name && o.kind === kind)) continue;
+  places.push({ name: t.name, kind, p: roundPt(p) });
+}
+console.log(`Zone: ${places.map((z) => `${z.name} (${z.kind})`).join(", ") || "nessuna"}`);
+
 // ───────────────────────────── Skyline ─────────────────────────────
 // Tutti gli edifici a basso dettaglio (contorno semplificato, altezza, colore): il gioco li mostra
 // oltre il raggio dei chunk, così la città si vede anche da lontano.
@@ -1122,6 +1144,7 @@ const city: CityData = {
   graph: { nodes: graphNodes, edges: graphEdges },
   chunks: chunkRefs,
   trees,
+  places,
 };
 const cityGz = writeJson(join(OUT_DIR, "city.json"), city);
 

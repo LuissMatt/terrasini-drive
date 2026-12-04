@@ -20,7 +20,7 @@ export const SURF = {
 } as const;
 
 /** Centro storico: entro questo raggio da Piazza Duomo (origine) le vie strette sono in basolato. */
-const CENTRO_RADIUS = 270;
+export const CENTRO_RADIUS = 270;
 /** Altezza del marciapiede sopra la carreggiata (m). */
 export const KERB_H = 0.15;
 

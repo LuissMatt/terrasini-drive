@@ -13,7 +13,7 @@ import { MissionMarkers } from "./game/markers";
 import { MissionManager, STOP_RADIUS } from "./game/missions";
 import { PoiTracker } from "./game/pois";
 import { RoadGraph } from "./game/route";
-import { loadSave, writeSave } from "./game/state";
+import { deliveryPay, formatEuro, loadSave, writeSave } from "./game/state";
 import { FollowCamera } from "./vehicle/camera";
 import { CollisionWorld } from "./vehicle/collisions";
 import { buildVehicleModel } from "./vehicle/model";
@@ -28,6 +28,8 @@ import { TerrainTiles } from "./world/terrain";
 import { Skyline } from "./world/skyline";
 import { drawFacadeAtlas, loadFacadeAtlas } from "./world/facadeAtlas";
 import { Traffic } from "./game/traffic";
+import { NIGHT } from "./world/noise";
+import { CENTRO_RADIUS } from "./world/roads";
 import { Pedestrians, pedestrianPaths } from "./game/pedestrians";
 import {
   balconyRailGeometry, balconySlabGeometry, binGeometry, carGeometry, vanGeometry, createRailMaterial, DetailManager, lampGeometry, palmGeometry, pineGeometry,
@@ -124,6 +126,15 @@ async function start(): Promise<void> {
   const details = new DetailManager();
   details.addKind("balcony", [balconySlabGeometry(), balconyRailGeometry()], [new THREE.MeshLambertMaterial({ vertexColors: true }), createRailMaterial()], preset.detailCap, preset.detailRadius, setup.shadows);
   const lambertVC = new THREE.MeshLambertMaterial({ vertexColors: true });
+  // di notte si accendono le lampade dei lampioni (riconosciute dal colore del vetro)
+  lambertVC.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = NIGHT;
+    const bulb = new THREE.Color("#f6e7b4");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uNight;")
+      .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+if (uNight > 0.01 && distance(vColor.rgb, vec3(${bulb.r.toFixed(4)}, ${bulb.g.toFixed(4)}, ${bulb.b.toFixed(4)})) < 0.02) totalEmissiveRadiance += vec3(1.0, 0.8, 0.5) * 2.5 * uNight;`);
+  };
   const R = preset.detailRadius;
   details.addKind("lamp", [lampGeometry()], [lambertVC], 300, R * 1.4, setup.shadows);
   details.addKind("car", [carGeometry()], [lambertVC], 500, R * 1.6, setup.shadows);
@@ -353,11 +364,13 @@ async function start(): Promise<void> {
       hud.toast("Carico ritirato!", `Porta ${m.cargo} a ${m.to.name} entro ${formatTime(m.timeLimit)}`, "info");
     } else if (e.type === "delivered") {
       const record = e.score > save.bestDelivery;
+      const pay = deliveryPay(m.distance, m.timeLeft);
+      save.money = (save.money ?? 0) + pay;
       save.deliveries++;
       save.bestDelivery = Math.max(save.bestDelivery, e.score);
       save.bestSession = Math.max(save.bestSession, missions.sessionScore);
       persist();
-      hud.toast(record ? `Consegnato! Nuovo record: ${e.score}` : `Consegnato! +${e.score}`, `Tempo avanzato: ${formatTime(m.timeLeft)}`, "good", 4500);
+      hud.toast(`Consegnato! +${formatEuro(pay)}`, `${record ? `Nuovo record: ${e.score} punti · ` : ""}tempo avanzato ${formatTime(m.timeLeft)}`, "good", 4500);
       nextMissionIn = 4;
     } else {
       hud.toast("Tempo scaduto", `${m.cargo} non è arrivato a ${m.to.name}`, "bad", 4500);
@@ -441,6 +454,23 @@ async function start(): Promise<void> {
   let chunksChanged = true;
   chunks.onChange(() => { chunksChanged = true; });
   const NO_NAME = "";
+  // ora di partenza: mattina (o ?time=21.5 per provare la sera)
+  let gameHours = Number(params.get("time") ?? 7.25);
+  if (!Number.isFinite(gameHours)) gameHours = 7.25;
+  // zona (quartiere/contrada): località OSM vicina, porto, spiaggia, centro storico, altrimenti il paese
+  const places = city.places ?? [];
+  const zoneAt = (p: Vec2): string => {
+    let best = "", bestD = Infinity;
+    for (const z of places) {
+      const d = Math.hypot(z.p[0] - p[0], z.p[1] - p[1]);
+      const reach = z.kind === "place" ? 900 : z.kind === "harbour" ? 260 : 200;
+      if (d < reach && d / reach < bestD) { bestD = d / reach; best = z.kind === "harbour" ? "Porto" : z.name; }
+    }
+    if (best) return best;
+    if (Math.hypot(p[0], p[1]) < CENTRO_RADIUS) return "Centro storico";
+    return city.meta.name;
+  };
+  let zoneName = "", zoneTimer = 0;
   renderer.setAnimationLoop((time: number) => {
     timer.update(time);
     const dt = Math.min(timer.getDelta(), 0.05);
@@ -504,7 +534,14 @@ async function start(): Promise<void> {
     const edgeName = physics.surface.edge?.name;
     if (edgeName) { streetName = edgeName; streetHold = 1.5; }
     else if ((streetHold -= dt) <= 0) streetName = NO_NAME;
-    hud.setStreet(streetName);
+    zoneTimer -= dt;
+    if (zoneTimer <= 0) { zoneTimer = 0.5; zoneName = zoneAt(pos); }
+    hud.setStreet(streetName, zoneName);
+    // orologio di gioco: un minuto ogni secondo (un giorno in 24 minuti)
+    if (!menu.open) gameHours = (gameHours + dt / 60) % 24;
+    NIGHT.value = setup.setTime(gameHours);
+    hud.setClock(gameHours);
+    hud.setMoney(formatEuro(save.money ?? 0), save.money ?? 0);
     hud.setSpeed(physics.kmh);
 
     // minimappa a ~30 fps, mappa grande quando aperta
