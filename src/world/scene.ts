@@ -9,9 +9,14 @@ export interface SceneSetup {
   sun: THREE.DirectionalLight;
   /** Sposta la zona d'ombra del sole attorno a un punto. */
   followSun(x: number, z: number): void;
+  /** Quota del terreno, per centrare le ombre (impostata dopo il caricamento del rilievo). */
+  setGround(fn: (x: number, z: number) => number): void;
   isMobile: boolean;
   shadows: boolean;
 }
+
+/** Direzione del sole (verso il sole): ovest-sud-ovest, alto ~28° sull'orizzonte. */
+export const SUN_DIR = new THREE.Vector3(-0.8, 0.53, 0.28).normalize();
 
 export const FOG_NEAR = 250;
 export const FOG_FAR = 750;
@@ -82,16 +87,18 @@ export function createScene(canvas: HTMLCanvasElement, opts: { preset: QualityPr
 
   const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 1, FOG_FAR + 200);
 
-  scene.add(new THREE.HemisphereLight(COLORS.hemiSky, COLORS.hemiGround, 1.25));
-  const sun = new THREE.DirectionalLight(COLORS.sun, 3.0);
-  const SUN_OFFSET = new THREE.Vector3(-180, 260, 120); // sole da sud-ovest, pomeriggio
+  // luce di pomeriggio: sole basso (~28°) da ovest-sud-ovest, così le pareti con orientamenti diversi
+  // ricevono luce diversa; cielo azzurro sopra e riflesso caldo del suolo sotto (luce emisferica)
+  scene.add(new THREE.HemisphereLight(COLORS.hemiSky, COLORS.hemiGround, 1.1));
+  const sun = new THREE.DirectionalLight(COLORS.sun, 3.4);
+  const SUN_OFFSET = SUN_DIR.clone().multiplyScalar(320);
   sun.position.copy(SUN_OFFSET);
   sun.castShadow = shadows;
   if (shadows) {
     sun.shadow.mapSize.set(2048, 2048);
     const s = sun.shadow.camera;
-    s.left = -220; s.right = 220; s.top = 220; s.bottom = -220;
-    s.near = 10; s.far = 800;
+    s.left = -200; s.right = 200; s.top = 200; s.bottom = -200;
+    s.near = 10; s.far = 900;
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.6;
   }
@@ -104,13 +111,16 @@ export function createScene(canvas: HTMLCanvasElement, opts: { preset: QualityPr
     camera.updateProjectionMatrix();
   });
 
+  let ground = (_x: number, _z: number) => 0;
   return {
     renderer, scene, camera, sun, isMobile, shadows,
+    setGround(fn) { ground = fn; },
     followSun(x, z) {
       // passi da 20 m per evitare lo "sfarfallio" delle ombre quando ci si muove
       const sx = Math.round(x / 20) * 20, sz = Math.round(z / 20) * 20;
-      sun.target.position.set(sx, 0, sz);
-      sun.position.set(sx + SUN_OFFSET.x, SUN_OFFSET.y, sz + SUN_OFFSET.z);
+      const sy = Math.round(ground(sx, sz));
+      sun.target.position.set(sx, sy, sz);
+      sun.position.set(sx + SUN_OFFSET.x, sy + SUN_OFFSET.y, sz + SUN_OFFSET.z);
     },
   };
 }

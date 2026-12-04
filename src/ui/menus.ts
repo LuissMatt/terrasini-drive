@@ -45,7 +45,7 @@ export class Menu {
     this.render();
   }
 
-  private play(): void {
+  play(): void {
     this.open = false;
     this.started = true;
     this.el.classList.add("hidden");

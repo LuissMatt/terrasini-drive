@@ -89,5 +89,31 @@ export function buildVehicleModel(): VehicleModel {
     return w;
   });
 
+  // macchia d'ombra morbida sotto il veicolo (su tutti i preset, anche senza ombre proiettate)
+  const blob = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 3.6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
+    map: blobTexture(), transparent: true, depthWrite: false, opacity: 0.6,
+    polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6,
+  }));
+  blob.position.set(0, 0.28, 0.05);
+  blob.renderOrder = 2;
+  blob.name = "blob-shadow";
+  root.add(blob);
+
   return { root, body, frontWheel, fork, rearWheels };
+}
+
+/** Gradiente radiale scuro → trasparente, un po' allungato. */
+function blobTexture(): THREE.CanvasTexture {
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = 64;
+  const g = cv.getContext("2d")!;
+  const grad = g.createRadialGradient(32, 32, 4, 32, 32, 32);
+  grad.addColorStop(0, "rgba(20,16,10,0.85)");
+  grad.addColorStop(0.55, "rgba(20,16,10,0.5)");
+  grad.addColorStop(1, "rgba(20,16,10,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }

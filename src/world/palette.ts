@@ -10,9 +10,9 @@ export const COLORS = {
   ground: "#d8cba8",
   sea: "#2fb7c0",
   seaDeep: "#1d8fa6",
-  sun: "#ffe7c4",
-  hemiSky: "#dce9f2",
-  hemiGround: "#b39a72",
+  sun: "#ffe2b8",
+  hemiSky: "#cfe0f0",
+  hemiGround: "#b8946a",
   cliff: "#8c6a4c",
   pier: "#bdb5a7",
 };

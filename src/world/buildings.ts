@@ -23,11 +23,12 @@ export function buildBuildingsGeometry(buildings: Building[], ground: (x: number
   for (const b of buildings) {
     const wall = color(b.color);
     // base delle pareti leggermente più scura: finta occlusione ambientale
-    const bottom = tmp.copy(wall).multiplyScalar(0.72).clone();
+    const bottom = tmp.copy(wall).multiplyScalar(0.55).clone();
     // sui pendii: fondamenta fino al punto più basso, piani contati dal punto più alto
     const [lo, hi] = groundRange(b, ground);
     gb.tag = [hi, hi + b.height];
-    gb.prism(b.outline, b.holes, lo - 0.4, hi + b.height, wall, color(b.roof), bottom);
+    // occlusione: scura al piede del muro, piena dopo ~1,6 m dal suolo
+    gb.prism(b.outline, b.holes, lo - 0.4, hi + b.height, wall, color(b.roof), bottom, Math.min(hi + b.height * 0.5, (lo + hi) / 2 + 1.6));
   }
   return gb.build();
 }

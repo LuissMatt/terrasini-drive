@@ -47,6 +47,9 @@ export function buildQuery(): string {
   nwr["man_made"~"^(pier|breakwater|groyne)$"];
   nwr["leisure"~"^(marina|slipway)$"];
   node["name"]["amenity"];
+  node["natural"="tree"];
+  way["natural"="tree_row"];
+  node["highway"="street_lamp"];
 );
 out body;
 >;

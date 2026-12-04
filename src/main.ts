@@ -65,6 +65,7 @@ async function start(): Promise<void> {
 
   const terrain = await loader.terrain();
   const ground = terrain.at;
+  setup.setGround(ground);
   const env = buildEnvironment(city);
   scene.add(env.group);
   // suolo dettagliato vicino (meno lontano su telefono), mesh a bassa risoluzione oltre
@@ -306,6 +307,8 @@ async function start(): Promise<void> {
   terrainTiles.update(physics.x, physics.z);
   await chunks.update(physics.x, physics.z);
   loading.classList.add("hidden");
+  // ?play: salta il menu (per screenshot e prove)
+  if (params.has("play")) menu.play();
   console.info(`Terrasini caricata in ${((performance.now() - t0) / 1000).toFixed(2)} s`);
 
   // Debug: collider degli edifici vicini (tasto L)

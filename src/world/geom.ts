@@ -63,8 +63,10 @@ export class GeometryBuilder {
   }
 
   /** Prisma verticale: pareti (da y0 a y1) + tetto. `outline` positivo, buchi negativi. */
-  prism(outline: Ring, holes: Ring[] | undefined, y0: number, y1: number, wall: THREE.Color, roof: THREE.Color, wallBottom?: THREE.Color): void {
+  prism(outline: Ring, holes: Ring[] | undefined, y0: number, y1: number, wall: THREE.Color, roof: THREE.Color, wallBottom?: THREE.Color, aoTop?: number): void {
     const bottom = wallBottom ?? wall;
+    // occlusione ambientale finta: banda scura alla base (da y0 a aoTop), poi il colore pieno del muro
+    const yb = aoTop !== undefined && aoTop > y0 && aoTop < y1 ? aoTop : null;
     for (const ring of [outline, ...(holes ?? [])]) {
       for (let i = 0; i < ring.length; i++) {
         const a = ring[i]!, b = ring[(i + 1) % ring.length]!;
@@ -73,8 +75,16 @@ export class GeometryBuilder {
         if (len < 1e-6) continue;
         const n = v(dz / len, 0, -dx / len); // normale verso l'esterno
         const a0 = v(a[0], y0, a[1]), b0 = v(b[0], y0, b[1]), a1 = v(a[0], y1, a[1]), b1 = v(b[0], y1, b[1]);
-        this.tri(a0, b1, b0, n, [bottom, wall, bottom]);
-        this.tri(a0, a1, b1, n, [bottom, wall, wall]);
+        if (yb === null) {
+          this.tri(a0, b1, b0, n, [bottom, wall, bottom]);
+          this.tri(a0, a1, b1, n, [bottom, wall, wall]);
+        } else {
+          const am = v(a[0], yb, a[1]), bm = v(b[0], yb, b[1]);
+          this.tri(a0, bm, b0, n, [bottom, wall, bottom]);
+          this.tri(a0, am, bm, n, [bottom, wall, wall]);
+          this.tri(am, b1, bm, n, wall);
+          this.tri(am, a1, b1, n, wall);
+        }
       }
     }
     this.flatPolygon(outline, holes, y1, roof);
