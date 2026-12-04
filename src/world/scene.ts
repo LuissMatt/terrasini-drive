@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { QualityPreset } from "../settings";
 import { COLORS } from "./palette";
 
 export interface SceneSetup {
@@ -63,12 +64,12 @@ function skyDome(sunDir: THREE.Vector3): THREE.Mesh {
   return dome;
 }
 
-export function createScene(canvas: HTMLCanvasElement, opts: { shadows?: boolean } = {}): SceneSetup {
-  const isMobile = matchMedia("(pointer: coarse)").matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
-  const shadows = opts.shadows ?? !isMobile;
+export function createScene(canvas: HTMLCanvasElement, opts: { preset: QualityPreset; isMobile: boolean; shadows?: boolean }): SceneSetup {
+  const { preset, isMobile } = opts;
+  const shadows = opts.shadows ?? preset.shadows;
 
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.5 : 2));
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: preset.antialias, powerPreference: "high-performance" });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, preset.maxPixelRatio));
   renderer.setSize(innerWidth, innerHeight, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;

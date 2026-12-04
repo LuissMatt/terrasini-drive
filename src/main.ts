@@ -22,6 +22,7 @@ import { ChunkManager } from "./world/chunks";
 import { CityLoader } from "./world/loader";
 import { buildPoiMarkers, updatePoiMarkers } from "./world/poiMarkers";
 import { createScene, FOG_FAR, FOG_NEAR } from "./world/scene";
+import { detectMobile, loadQuality, PRESETS, QUALITY_ORDER, saveQuality } from "./settings";
 import { breakwaterOutline, buildEnvironment, extendRing, PIER_TOP } from "./world/sea";
 import { TerrainTiles } from "./world/terrain";
 import { SurfaceIndex } from "./world/surface";
@@ -56,7 +57,10 @@ async function start(): Promise<void> {
   const loader = await CityLoader.load("data/");
   const city = loader.city;
 
-  const setup = createScene(canvas, { shadows: params.has("noshadows") ? false : undefined });
+  const isMobile = detectMobile();
+  const quality = loadQuality(isMobile);
+  const preset = PRESETS[quality];
+  const setup = createScene(canvas, { preset, isMobile, shadows: params.has("noshadows") ? false : undefined });
   const { renderer, scene, camera } = setup;
 
   const terrain = await loader.terrain();
@@ -66,9 +70,9 @@ async function start(): Promise<void> {
   // suolo dettagliato vicino (meno lontano su telefono), mesh a bassa risoluzione oltre
   const terrainTiles = new TerrainTiles(terrain, city, {
     tileSize: city.meta.chunkSize,
-    radius: ORBIT ? 700 : setup.isMobile ? 380 : 520,
+    radius: ORBIT ? 700 : preset.terrainRadius,
     shadows: setup.shadows,
-    metersPerPx: setup.isMobile ? 2.5 : 2,
+    metersPerPx: preset.groundMetersPerPx,
   });
   scene.add(terrainTiles.group);
 
@@ -202,7 +206,7 @@ async function start(): Promise<void> {
   scene.add(markers.group);
 
   const hud = new Hud();
-  const touchMode = setup.isMobile || params.has("touch");
+  const touchMode = isMobile || params.has("touch");
   const minimap = new Minimap(mapImage, touchMode ? 130 : 170);
   hud.root.appendChild(minimap.el);
   const bigMap = new BigMap(mapImage, city);
@@ -273,7 +277,16 @@ async function start(): Promise<void> {
     deliveries: save.deliveries,
     discovered: tracker.count,
     totalPois: tracker.total,
-  }));
+  }), {
+    label: () => preset.label,
+    next: () => {
+      saveQuality(QUALITY_ORDER[(QUALITY_ORDER.indexOf(quality) + 1) % QUALITY_ORDER.length]!);
+      // antialias e risoluzione si scelgono alla creazione del contesto WebGL: si ricarica
+      const url = new URL(location.href);
+      url.searchParams.delete("quality");
+      location.replace(url);
+    },
+  });
   document.body.classList.add("menu-open");
   hud.setVisible(false);
   hud.menuButton.addEventListener("click", () => {

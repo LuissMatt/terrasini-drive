@@ -196,11 +196,36 @@ Comandi npm: `data:fetch`, `data:build`, `dev`, `build`, `preview`.
 - Palette, luci, nebbia, suoni, icona e meta tag per la condivisione, README.
 - ✅ Build di produzione pubblicata come sito statico e testata su un telefono vero.
 
+**Fase 5b — Rilievo** (fatta su richiesta, era tra gli sviluppi futuri)
+- Rilievo da Copernicus DEM GLO-30, scogliere dalle linee OSM, strade livellate, assetto del veicolo sul terreno.
+- ✅ Dal ciglio delle scogliere non si scende; le missioni restano completabili.
+
+**Fase 6 — Realismo**
+
+Si lavora una sotto-fase alla volta; alla fine di ognuna ci si ferma con uno screenshot.
+Vincoli: solo asset generati da codice o CC0; su mobile almeno 30 fps; preset grafici **Basso / Medio / Alto**
+(scelta nel menu, salvata nel browser; default Medio su telefono, Alto su PC).
+
+- **6.1 Nitidezza.** Antialias attivo; `pixelRatio = min(devicePixelRatio, 2)` (1,5 sul preset Basso).
+  ✅ I bordi di strade ed edifici non sono più seghettati.
+- **6.2 Luce.** Sole direzionale basso e inclinato (luce di pomeriggio), così pareti orientate diversamente
+  hanno luminosità diverse; luce emisferica cielo/terra; tone mapping ACES e output sRGB corretto;
+  ombre sul preset Alto, macchia d'ombra sotto il veicolo su tutti i preset; ombreggiatura (AO) alla base
+  dei muri nei colori dei vertici.
+- **6.3 Suolo.** Materiali separati per asfalto (grigio scuro con grana), marciapiedi rialzati con cordolo,
+  basolato nel centro storico, terreno/sterrato; colori ben distinti dagli intonaci.
+- **6.4 Facciate.** Muri lunghi divisi in case affiancate (larghezza 6–12 m) con colore, altezza e cornicione
+  diversi; finestre con cornice, davanzale e persiane (aperte, chiuse o socchiuse, in modo deterministico);
+  balconi in ferro battuto ai piani alti; piano terra con saracinesche, portoni e vetrine; parapetto sui
+  tetti piani; grana dell'intonaco e sporco in basso con rumore procedurale nello shader.
+- **6.5 Arredo.** Lampioni, auto parcheggiate, vasi, fili elettrici tra le case, qualche albero e palma da
+  OSM; tutto con `InstancedMesh`.
+- **6.6 Atmosfera.** Cielo con gradiente e sole, nebbia calda in lontananza.
+
 ---
 
 ## 10. Sviluppi futuri (non nell'MVP)
 
-- Rilievo del terreno da DEM (Terrasini sta su un terrazzo sopra il mare, con scogliere).
 - Modelli 3D più curati per Chiesa Madre e Palazzo d'Aumale.
 - Altri veicoli, traffico e pedoni semplici.
 - Radio con musica in licenza libera.

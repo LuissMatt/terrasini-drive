@@ -17,7 +17,13 @@ export class Menu {
   private started = false;
   open = true;
 
-  constructor(private readonly meta: CityMeta, private readonly onPlay: () => void, private stats: () => MenuStats) {
+  constructor(
+    private readonly meta: CityMeta,
+    private readonly onPlay: () => void,
+    private stats: () => MenuStats,
+    /** Preset grafico: etichetta attuale e passaggio al successivo. */
+    private readonly graphics?: { label: () => string; next: () => void },
+  ) {
     this.el.className = "menu";
     document.body.appendChild(this.el);
     this.render();
@@ -58,6 +64,7 @@ export class Menu {
           <button data-go="play" class="primary">${this.started ? "Riprendi" : "Gioca"}</button>
           <button data-go="controls">Comandi</button>
           <button data-go="credits">Crediti</button>
+          ${this.graphics ? `<button data-go="graphics" class="small" title="Cambia la qualità grafica (ricarica la pagina)">Grafica: ${esc(this.graphics.label())}</button>` : ""}
         </div>
         <dl class="menu-stats">
           <div><dt>Record consegna</dt><dd>${s.bestDelivery}</dd></div>
@@ -109,6 +116,7 @@ export class Menu {
       b.addEventListener("click", () => {
         const go = b.dataset.go!;
         if (go === "play") this.play();
+        else if (go === "graphics") this.graphics?.next();
         else { this.screen = go as Screen; this.render(); }
       });
     });
