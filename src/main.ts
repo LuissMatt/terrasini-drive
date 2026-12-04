@@ -25,6 +25,7 @@ import { createScene, FOG_FAR, FOG_NEAR } from "./world/scene";
 import { detectMobile, loadQuality, PRESETS, QUALITY_ORDER, saveQuality } from "./settings";
 import { breakwaterOutline, buildEnvironment, extendRing, PIER_TOP } from "./world/sea";
 import { TerrainTiles } from "./world/terrain";
+import { balconyRailGeometry, balconySlabGeometry, createRailMaterial, DetailManager } from "./world/details";
 import { SurfaceIndex } from "./world/surface";
 import type { CityData, Vec2 } from "./world/types";
 
@@ -77,9 +78,25 @@ async function start(): Promise<void> {
   });
   scene.add(terrainTiles.group);
 
-  const chunks = new ChunkManager(loader, { loadRadius: ORBIT ? 900 : 700, unloadMargin: 150, shadows: setup.shadows, ground });
+  const chunks = new ChunkManager(loader, { loadRadius: ORBIT ? 900 : 700, unloadMargin: 150, shadows: setup.shadows, ground, facadeDist: preset.facadeDist });
   scene.add(chunks.group);
   chunks.extraMaterials.push(terrainTiles.material);
+
+  // dettagli in istanze: una draw call per tipo
+  const details = new DetailManager();
+  details.addKind("balcony", [balconySlabGeometry(), balconyRailGeometry()], [new THREE.MeshLambertMaterial({ vertexColors: true }), createRailMaterial()], preset.detailCap, preset.detailRadius, setup.shadows);
+  if (!params.has("nodetails")) scene.add(details.group);
+  chunks.onChange((c, added) => {
+    if (added) details.setChunk(c.ref.key, c.details);
+    else details.removeChunk(c.ref.key);
+  });
+  let detailX = Infinity, detailZ = Infinity;
+  /** Aggiorna le istanze quando ci si è spostati di qualche metro. */
+  const updateDetails = (x: number, z: number, force = false) => {
+    if (!force && Math.hypot(x - detailX, z - detailZ) < 15) return;
+    detailX = x; detailZ = z;
+    details.update(x, z);
+  };
 
   // Collisioni: muri degli edifici dei chunk caricati
   const walls = new CollisionWorld();
@@ -165,6 +182,7 @@ async function start(): Promise<void> {
         chunkTimer = 0.3;
         void chunks.update(controls.target.x, controls.target.z);
         terrainTiles.update(controls.target.x, controls.target.z);
+        updateDetails(controls.target.x, controls.target.z, true);
       }
       setup.followSun(controls.target.x, controls.target.z);
       updateFog();
@@ -340,6 +358,8 @@ async function start(): Promise<void> {
   // Nome della via: si tiene l'ultimo per un attimo quando si attraversa un incrocio o si esce di strada
   let streetName = "", streetHold = 0;
   let chunkTimer = 0, mapTimer = 0, menuOrbit = 0;
+  let chunksChanged = true;
+  chunks.onChange(() => { chunksChanged = true; });
   const NO_NAME = "";
   renderer.setAnimationLoop((time: number) => {
     timer.update(time);
@@ -419,6 +439,8 @@ async function start(): Promise<void> {
       chunkTimer = 0.4;
       void chunks.update(physics.x, physics.z);
       terrainTiles.update(physics.x, physics.z);
+      updateDetails(physics.x, physics.z, chunksChanged);
+      chunksChanged = false;
     }
     if (debug) {
       colliderTimer -= dt;
@@ -450,7 +472,7 @@ async function start(): Promise<void> {
 
   // Hook di test (solo con ?debug): permette di pilotare la simulazione da script
   if (DEBUG) {
-    (window as unknown as { __game: unknown }).__game = { physics, input, follow, walls, surface, missions, tracker, menu, graph, sound };
+    (window as unknown as { __game: unknown }).__game = { physics, input, follow, walls, surface, missions, tracker, menu, graph, sound, scene };
   }
 }
 

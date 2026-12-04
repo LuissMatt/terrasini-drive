@@ -2,12 +2,15 @@ import * as THREE from "three";
 import { buildBuildingsGeometry, createBuildingMaterial } from "./buildings";
 import type { CityLoader } from "./loader";
 import { buildRoadsGeometry, createRoadMaterial } from "./roads";
+import type { Spot } from "./details";
 import type { ChunkData, ChunkRef } from "./types";
 
 export interface LoadedChunk {
   ref: ChunkRef;
   data: ChunkData;
   group: THREE.Group;
+  /** Dettagli in istanze (balconi, arredo), per tipo. */
+  details: Record<string, Spot[]>;
 }
 
 export interface ChunkManagerOptions {
@@ -16,6 +19,8 @@ export interface ChunkManagerOptions {
   /** Margine oltre il raggio prima di scaricare (isteresi). */
   unloadMargin: number;
   shadows: boolean;
+  /** Distanza dei dettagli delle facciate (m). */
+  facadeDist?: number;
   /** Quota del terreno (per appoggiare edifici e strade). */
   ground: (x: number, z: number) => number;
 }
@@ -27,7 +32,7 @@ export interface ChunkManagerOptions {
 export class ChunkManager {
   readonly group = new THREE.Group();
   readonly loaded = new Map<string, LoadedChunk>();
-  readonly buildingMaterial = createBuildingMaterial();
+  readonly buildingMaterial: THREE.MeshLambertMaterial;
   readonly roadMaterial = createRoadMaterial();
   /** Altri materiali che seguono il wireframe di debug (es. il terreno). */
   readonly extraMaterials: THREE.MeshLambertMaterial[] = [];
@@ -36,6 +41,7 @@ export class ChunkManager {
 
   constructor(private readonly loader: CityLoader, private readonly opts: ChunkManagerOptions) {
     this.group.name = "chunks";
+    this.buildingMaterial = createBuildingMaterial(opts.facadeDist);
   }
 
   onChange(fn: (c: LoadedChunk, added: boolean) => void): void {
@@ -86,9 +92,11 @@ export class ChunkManager {
   private add(ref: ChunkRef, data: ChunkData): void {
     const group = new THREE.Group();
     group.name = `chunk_${ref.key}`;
-    const bg = buildBuildingsGeometry(data.buildings, this.opts.ground);
-    if (bg) {
-      const m = new THREE.Mesh(bg, this.buildingMaterial);
+    const details: Record<string, Spot[]> = {};
+    const built = buildBuildingsGeometry(data.buildings, this.opts.ground);
+    if (built) {
+      details.balcony = built.balconies.map((b) => ({ ...b }));
+      const m = new THREE.Mesh(built.geometry, this.buildingMaterial);
       m.name = "buildings";
       m.castShadow = m.receiveShadow = this.opts.shadows;
       group.add(m);
@@ -100,7 +108,7 @@ export class ChunkManager {
       m.receiveShadow = this.opts.shadows;
       group.add(m);
     }
-    const chunk = { ref, data, group };
+    const chunk = { ref, data, group, details };
     this.loaded.set(ref.key, chunk);
     this.group.add(group);
     for (const fn of this.listeners) fn(chunk, true);

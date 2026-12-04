@@ -16,12 +16,17 @@ export interface QualityPreset {
   terrainRadius: number;
   /** Metri per pixel della texture del suolo. */
   groundMetersPerPx: number;
+  /** Distanza entro cui si disegnano i dettagli delle facciate (m). */
+  facadeDist: number;
+  /** Raggio e numero massimo di balconi e arredi in istanze. */
+  detailRadius: number;
+  detailCap: number;
 }
 
 export const PRESETS: Record<Quality, QualityPreset> = {
-  low: { label: "Basso", maxPixelRatio: 1.5, antialias: true, shadows: false, terrainRadius: 320, groundMetersPerPx: 2.5 },
-  medium: { label: "Medio", maxPixelRatio: 2, antialias: true, shadows: false, terrainRadius: 420, groundMetersPerPx: 2 },
-  high: { label: "Alto", maxPixelRatio: 2, antialias: true, shadows: true, terrainRadius: 520, groundMetersPerPx: 2 },
+  low: { label: "Basso", maxPixelRatio: 1.5, antialias: true, shadows: false, terrainRadius: 320, groundMetersPerPx: 2.5, facadeDist: 130, detailRadius: 110, detailCap: 400 },
+  medium: { label: "Medio", maxPixelRatio: 2, antialias: true, shadows: false, terrainRadius: 420, groundMetersPerPx: 2, facadeDist: 180, detailRadius: 150, detailCap: 800 },
+  high: { label: "Alto", maxPixelRatio: 2, antialias: true, shadows: true, terrainRadius: 520, groundMetersPerPx: 2, facadeDist: 230, detailRadius: 200, detailCap: 1500 },
 };
 
 export const QUALITY_ORDER: Quality[] = ["low", "medium", "high"];

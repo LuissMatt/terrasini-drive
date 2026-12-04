@@ -169,7 +169,7 @@ export function buildRoadsGeometry(
 
   const sorted = roads.slice().sort((a, b) => ROAD_LAYER[a.kind] - ROAD_LAYER[b.kind]);
   for (const r of sorted) {
-    const pts = densify(r.points, 2.5);
+    const pts = densify(r.points, 3.5);
     if (pts.length < 2) continue;
     const surf = roadSurface(r);
     const y = roadY(r);
