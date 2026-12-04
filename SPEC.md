@@ -239,7 +239,7 @@ CC0 o dell'autore.
   la pipeline accetta quelle dell'autore in `/assets/facades` (formato nel README) e le converte in KTX2.
 - ✅ **7.3 Strade.** Asfalto scuro con rattoppi e macchie, strisce di mezzeria e di bordo, marciapiedi con
   mattonelle e cordolo.
-- **7.4 Vita statica.** Auto parcheggiate sui due lati (modelli low-poly generati, colori vari), alberi grandi e
+- ✅ **7.4 Vita statica.** Auto parcheggiate sui due lati (modelli low-poly generati, colori vari), alberi grandi e
   palme, lampioni, cassonetti. Tutto con InstancedMesh.
 - **7.5 Vita dinamica.** Traffico sul grafo stradale (auto, Ape, autobus) con precedenza e distanza di
   sicurezza; pedoni come sprite billboard animati sui marciapiedi.

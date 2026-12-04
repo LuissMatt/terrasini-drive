@@ -28,7 +28,7 @@ import { TerrainTiles } from "./world/terrain";
 import { Skyline } from "./world/skyline";
 import { drawFacadeAtlas, loadFacadeAtlas } from "./world/facadeAtlas";
 import {
-  balconyRailGeometry, balconySlabGeometry, carGeometry, createRailMaterial, DetailManager, lampGeometry, palmGeometry, pineGeometry,
+  balconyRailGeometry, balconySlabGeometry, binGeometry, carGeometry, vanGeometry, createRailMaterial, DetailManager, lampGeometry, palmGeometry, pineGeometry,
   potGeometry, treeGeometry,
 } from "./world/details";
 import { SurfaceIndex } from "./world/surface";
@@ -124,9 +124,11 @@ async function start(): Promise<void> {
   const lambertVC = new THREE.MeshLambertMaterial({ vertexColors: true });
   const R = preset.detailRadius;
   details.addKind("lamp", [lampGeometry()], [lambertVC], 300, R * 1.4, setup.shadows);
-  details.addKind("car", [carGeometry()], [lambertVC], 300, R * 1.6, setup.shadows);
+  details.addKind("car", [carGeometry()], [lambertVC], 500, R * 1.6, setup.shadows);
+  details.addKind("van", [vanGeometry()], [lambertVC], 150, R * 1.4, setup.shadows);
+  details.addKind("bin", [binGeometry()], [lambertVC], 150, R * 1.1, false);
   details.addKind("pot", [potGeometry()], [lambertVC], preset.detailCap, R * 0.8, false);
-  details.addKind("tree", [treeGeometry()], [lambertVC], 200, 450, setup.shadows);
+  details.addKind("tree", [treeGeometry()], [lambertVC], 400, 450, setup.shadows);
   details.addKind("pine", [pineGeometry()], [lambertVC], 100, 450, setup.shadows);
   details.addKind("palm", [palmGeometry()], [lambertVC], 100, 450, setup.shadows);
   if (!params.has("nodetails")) scene.add(details.group);

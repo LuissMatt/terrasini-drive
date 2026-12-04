@@ -255,14 +255,46 @@ export function potGeometry(): THREE.BufferGeometry {
     .build();
 }
 
-/** Albero a chioma tonda (ficus, carrubo…). */
+/** Albero grande a chioma tonda (ficus, carrubo…): tronco robusto, chioma larga a blocchi. */
 export function treeGeometry(): THREE.BufferGeometry {
   return new PartsBuilder()
-    .cyl(0.16, 0.26, 2.8, 6, 0, 1.4, 0, "#6e5640")
-    .add(new THREE.IcosahedronGeometry(1.9, 0), 0, 3.9, 0, "#4f7334")
-    .add(new THREE.IcosahedronGeometry(1.4, 0), 1.1, 3.4, 0.4, "#5d8240")
-    .add(new THREE.IcosahedronGeometry(1.3, 0), -0.9, 3.6, -0.6, "#56793a")
+    .cyl(0.22, 0.34, 3.6, 6, 0, 1.8, 0, "#5f4a37")
+    .add(new THREE.CylinderGeometry(0.1, 0.16, 2.2, 5), 0.7, 3.6, 0.2, "#5f4a37", 0, -0.6)
+    .add(new THREE.IcosahedronGeometry(2.7, 0), 0, 5.4, 0, "#3f6430")
+    .add(new THREE.IcosahedronGeometry(2.1, 0), 1.8, 4.9, 0.6, "#4b7336")
+    .add(new THREE.IcosahedronGeometry(2.0, 0), -1.6, 5.0, -0.9, "#456b33")
+    .add(new THREE.IcosahedronGeometry(1.7, 0), 0.3, 6.6, -1.2, "#557d3c")
     .build();
+}
+
+/** Furgoncino da lavoro (tipo Doblò): cassone alto, tinta dall'istanza. Guarda verso +z. */
+export function vanGeometry(): THREE.BufferGeometry {
+  const b = new PartsBuilder()
+    .box(1.72, 1.35, 4.2, 0, 0.98, -0.1, "#ffffff")
+    .box(1.6, 0.5, 0.9, 0, 0.6, 2.15, "#ffffff") // muso
+    .box(1.62, 0.55, 0.06, 0, 1.25, 2.02, "#3a434b") // parabrezza
+    .box(1.74, 0.42, 1.0, 0, 1.25, 1.35, "#3a434b") // finestrini cabina
+    .box(1.74, 0.12, 0.08, 0, 0.42, 2.6, "#8b8d8f")
+    .box(1.74, 0.12, 0.08, 0, 0.42, -2.22, "#8b8d8f")
+    .box(0.3, 0.12, 0.04, -0.6, 0.75, 2.6, "#fff4d0")
+    .box(0.3, 0.12, 0.04, 0.6, 0.75, 2.6, "#fff4d0")
+    .box(0.18, 0.3, 0.04, -0.75, 0.95, -2.21, "#b83a2e")
+    .box(0.18, 0.3, 0.04, 0.75, 0.95, -2.21, "#b83a2e");
+  for (const [x, z] of [[-0.8, 1.55], [0.8, 1.55], [-0.8, -1.4], [0.8, -1.4]] as const) {
+    b.add(new THREE.CylinderGeometry(0.31, 0.31, 0.2, 8), x, 0.31, z, "#202020", 0, Math.PI / 2);
+  }
+  return b.build();
+}
+
+/** Cassonetto stradale con coperchio, tinta dall'istanza (colori della differenziata). Fronte verso +z. */
+export function binGeometry(): THREE.BufferGeometry {
+  const b = new PartsBuilder()
+    .box(1.3, 1.15, 0.95, 0, 0.72, 0, "#ffffff")
+    .box(1.36, 0.1, 1.05, 0, 1.33, -0.02, "#d8d8d8")
+    .box(1.1, 0.06, 0.06, 0, 1.0, 0.5, "#2a2a2a") // maniglia
+    .box(0.9, 0.28, 0.02, 0, 0.75, 0.48, "#f0f0f0"); // etichetta
+  for (const x of [-0.55, 0.55]) for (const z of [-0.35, 0.35]) b.cyl(0.08, 0.08, 0.14, 6, x, 0.08, z, "#1e1e1e");
+  return b.build();
 }
 
 /** Pino domestico: tronco alto e chioma a ombrello. */

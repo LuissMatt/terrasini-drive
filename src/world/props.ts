@@ -12,6 +12,8 @@ import type { Building, Poi, Ring, Road, Tree, Vec2 } from "./types";
 export interface ChunkProps {
   lamp: Spot[];
   car: Spot[];
+  van: Spot[];
+  bin: Spot[];
   tree: Spot[];
   pine: Spot[];
   palm: Spot[];
@@ -29,6 +31,7 @@ function h2(a: number, b: number): number {
 
 const CAR_COLORS = ["#e8e8e4", "#a9adb0", "#a83a30", "#2f5d8c", "#2a2b2d", "#4f6b4a", "#c8b58f", "#d8b13a", "#e8e8e4", "#a9adb0"]
   .map((c) => new THREE.Color(c));
+const BIN_COLORS = ["#6b7074", "#3f7a3c", "#2f5d8c", "#d8b13a", "#6b4a30", "#6b7074"].map((c) => new THREE.Color(c));
 export const CAR_LEN = 3.9;
 export const CAR_WID = 1.7;
 
@@ -75,7 +78,7 @@ export function placeProps(
   /** Edifici dei chunk vicini (le strade al bordo del chunk vedono anche quelli). */
   neighbourBuildings: Building[] = [],
 ): ChunkProps {
-  const out: ChunkProps = { lamp: [], car: [], tree: [], pine: [], palm: [], carRings: [], wires: [] };
+  const out: ChunkProps = { lamp: [], car: [], van: [], bin: [], tree: [], pine: [], palm: [], carRings: [], wires: [] };
   const allB = [...chunk.buildings, ...neighbourBuildings];
   const edges = new EdgeGrid(allB);
   const near = new NearIndex(10);
@@ -117,35 +120,68 @@ export function placeProps(
       out.lamp.push({ x: q[0], y: ground(q[0], q[1]) + y0 + (sw ? KERB_H : 0), z: q[1], rot: Math.atan2(-left[0] * side, -left[1] * side) });
     }
 
-    // auto parcheggiate, mezze sul marciapiede come d'uso
+    // auto parcheggiate sui due lati, mezze sul marciapiede come d'uso; ogni tanto un gruppo di cassonetti
     if ((r.kind === "residential" || r.kind === "unclassified" || r.kind === "tertiary" || r.kind === "secondary") && surf !== SURF.basolato && r.width >= 5.5) {
-      for (let d = 12; d < total - 12; d += 6.5) {
-        if (h2(seed, d * 3.1) > 0.3) continue;
-        const sd = h2(seed, d * 7.7) < 0.5 ? 1 : -1;
+      for (let d = 10; d < total - 10; d += 5.2) {
         const { p, dir } = at(d);
         // solo nei tratti dritti: in curva chi guida taglia verso il bordo
         const da = at(Math.max(0, d - 7)).dir, db = at(Math.min(total, d + 7)).dir;
         if (da[0] * dir[0] + da[1] * dir[1] < 0.985 || db[0] * dir[0] + db[1] * dir[1] < 0.985) continue;
         const left: Vec2 = [-dir[1], dir[0]];
-        const off = (hw - 0.2) * sd;
-        const c: Vec2 = [p[0] + left[0] * off, p[1] + left[1] * off];
-        if (!near.any(c, 12) || nearPoi(c)) continue;
-        const corners: Vec2[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [
-          c[0] + dir[0] * a! * CAR_LEN / 2 + left[0] * b! * CAR_WID / 2,
-          c[1] + dir[1] * a! * CAR_LEN / 2 + left[1] * b! * CAR_WID / 2,
-        ]);
-        // lato interno dell'auto ad almeno 1,6 m dall'asse di ogni strada carrabile
-        const innerC: Vec2 = [c[0] - left[0] * sd * CAR_WID / 2, c[1] - left[1] * sd * CAR_WID / 2];
-        if (others.some((o) => o.drivable && distToPolyline(innerC, o.points) < 1.6)) continue;
-        if (corners.some((q) => inOther(q, r, 0.8)) || edges.dist(c) < CAR_WID / 2 + 0.3 || corners.some((q) => edges.dist(q) < 0.15)) continue;
-        // niente auto dove c'è già un'auto (strade sovrapposte)
-        if (out.car.some((o) => Math.hypot(o.x - c[0], o.z - c[1]) < CAR_LEN + 0.6)) continue;
-        const flip = h2(seed, d) < 0.5 ? 0 : Math.PI;
-        out.car.push({
-          x: c[0], y: ground(c[0], c[1]) + y0, z: c[1], rot: Math.atan2(dir[0], dir[1]) + flip,
-          color: CAR_COLORS[Math.floor(h2(seed, d * 1.3) * CAR_COLORS.length)]!,
-        });
-        out.carRings.push(corners);
+        for (const sd of [1, -1]) {
+          const roll = h2(seed + sd * 17, d * 3.1);
+          if (roll > 0.5) continue;
+          const isBins = roll < 0.035;
+          const off = (hw - (isBins ? 0.65 : 0.2)) * sd;
+          const c: Vec2 = [p[0] + left[0] * off, p[1] + left[1] * off];
+          if (!near.any(c, 12) || nearPoi(c)) continue;
+          const len = isBins ? 4.4 : CAR_LEN, wid = isBins ? 1.25 : CAR_WID;
+          const corners: Vec2[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [
+            c[0] + dir[0] * a! * len / 2 + left[0] * b! * wid / 2,
+            c[1] + dir[1] * a! * len / 2 + left[1] * b! * wid / 2,
+          ]);
+          // lato interno ad almeno 1,9 m dall'asse di ogni strada carrabile
+          const innerC: Vec2 = [c[0] - left[0] * sd * wid / 2, c[1] - left[1] * sd * wid / 2];
+          if (others.some((o) => o.drivable && distToPolyline(innerC, o.points) < 1.9)) continue;
+          if (corners.some((q) => inOther(q, r, 0.8)) || edges.dist(c) < wid / 2 + 0.3 || corners.some((q) => edges.dist(q) < 0.15)) continue;
+          // niente sovrapposizioni (strade sovrapposte, slot vicini)
+          const busy = (o: Spot) => Math.hypot(o.x - c[0], o.z - c[1]) < (len + CAR_LEN) / 2 + 0.5;
+          if (out.car.some(busy) || out.van.some(busy) || out.bin.some(busy)) continue;
+          const y = ground(c[0], c[1]) + y0;
+          const heading = Math.atan2(dir[0], dir[1]);
+          if (isBins) {
+            // 3 cassonetti affiancati lungo il bordo, colori della differenziata
+            for (let k = -1; k <= 1; k++) {
+              const q: Vec2 = [c[0] + dir[0] * k * 1.45, c[1] + dir[1] * k * 1.45];
+              out.bin.push({ x: q[0], y, z: q[1], rot: heading + (sd > 0 ? Math.PI / 2 : -Math.PI / 2), color: BIN_COLORS[Math.floor(h2(seed + k, d) * BIN_COLORS.length)]! });
+            }
+          } else {
+            const flip = h2(seed + sd, d) < 0.5 ? 0 : Math.PI;
+            const van = h2(seed + sd, d * 5.3) < 0.2;
+            (van ? out.van : out.car).push({
+              x: c[0], y, z: c[1], rot: heading + flip,
+              color: CAR_COLORS[Math.floor(h2(seed + sd, d * 1.3) * CAR_COLORS.length)]!,
+            });
+          }
+          out.carRings.push(corners);
+        }
+      }
+    }
+
+    // alberi lungo le vie principali con marciapiede largo, sul lato esterno, lontani dai muri
+    if ((r.kind === "primary" || r.kind === "secondary" || r.kind === "tertiary") && sw >= 1.6) {
+      for (let d = 8 + h2(seed, 9) * 8; d < total - 6; d += 15 + h2(seed, d * 1.7) * 6) {
+        if (h2(seed, d * 2.9) > 0.55) continue;
+        const { p, dir } = at(d);
+        const left: Vec2 = [-dir[1], dir[0]];
+        const sd = h2(seed, d * 4.1) < 0.5 ? 1 : -1;
+        const q: Vec2 = [p[0] + left[0] * sd * (hw + sw * 0.6), p[1] + left[1] * sd * (hw + sw * 0.6)];
+        // non nelle piazze e davanti ai punti di consegna (i POI): lì serve spazio per manovrare
+        if (!near.any(q, 14) || inOther(q, r, 1.2) || edges.dist(q) < 3.2 || pois.some((o) => Math.hypot(o.pos[0] - q[0], o.pos[1] - q[1]) < 40)) continue;
+        if (out.tree.some((o) => Math.hypot(o.x - q[0], o.z - q[1]) < 8)) continue;
+        out.tree.push({ x: q[0], y: ground(q[0], q[1]) + y0 + KERB_H - 0.05, z: q[1], rot: h2(q[0], q[1]) * 6.28, s: 0.85 + 0.3 * h2(q[1], q[0]) });
+        const t = 0.3;
+        out.carRings.push([[q[0] - t, q[1] - t], [q[0] + t, q[1] - t], [q[0] + t, q[1] + t], [q[0] - t, q[1] + t]]);
       }
     }
 
