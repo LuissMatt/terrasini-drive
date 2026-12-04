@@ -241,7 +241,7 @@ CC0 o dell'autore.
   mattonelle e cordolo.
 - ✅ **7.4 Vita statica.** Auto parcheggiate sui due lati (modelli low-poly generati, colori vari), alberi grandi e
   palme, lampioni, cassonetti. Tutto con InstancedMesh.
-- **7.5 Vita dinamica.** Traffico sul grafo stradale (auto, Ape, autobus) con precedenza e distanza di
+- ✅ **7.5 Vita dinamica.** Traffico sul grafo stradale (auto, Ape, autobus) con precedenza e distanza di
   sicurezza; pedoni come sprite billboard animati sui marciapiedi.
 - **7.6 HUD.** Nome della via con quartiere/contrada, orologio di gioco con ciclo giorno/notte, soldi guadagnati
   con le consegne.

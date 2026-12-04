@@ -27,6 +27,8 @@ import { breakwaterOutline, buildEnvironment, extendRing, PIER_TOP } from "./wor
 import { TerrainTiles } from "./world/terrain";
 import { Skyline } from "./world/skyline";
 import { drawFacadeAtlas, loadFacadeAtlas } from "./world/facadeAtlas";
+import { Traffic } from "./game/traffic";
+import { Pedestrians, pedestrianPaths } from "./game/pedestrians";
 import {
   balconyRailGeometry, balconySlabGeometry, binGeometry, carGeometry, vanGeometry, createRailMaterial, DetailManager, lampGeometry, palmGeometry, pineGeometry,
   potGeometry, treeGeometry,
@@ -132,9 +134,17 @@ async function start(): Promise<void> {
   details.addKind("pine", [pineGeometry()], [lambertVC], 100, 450, setup.shadows);
   details.addKind("palm", [palmGeometry()], [lambertVC], 100, 450, setup.shadows);
   if (!params.has("nodetails")) scene.add(details.group);
+  // pedoni sui marciapiedi dei chunk caricati
+  const peds = new Pedestrians(ground, preset.peds, preset.pedRadius);
+  if (!params.has("nolife")) scene.add(peds.mesh);
   chunks.onChange((c, added) => {
-    if (added) details.setChunk(c.ref.key, c.details);
-    else details.removeChunk(c.ref.key);
+    if (added) {
+      details.setChunk(c.ref.key, c.details);
+      peds.setChunk(c.ref.key, pedestrianPaths(c.data.roads, c.data.buildings, ground), c.ref.cx * 1000 + c.ref.cz);
+    } else {
+      details.removeChunk(c.ref.key);
+      peds.removeChunk(c.ref.key);
+    }
   });
   let detailX = Infinity, detailZ = Infinity;
   /** Aggiorna le istanze quando ci si è spostati di qualche metro. */
@@ -271,6 +281,9 @@ async function start(): Promise<void> {
   // Stato di gioco
   const save = loadSave();
   const graph = new RoadGraph(city);
+  // traffico sul grafo stradale
+  const traffic = new Traffic(city, ground, preset.traffic, 150, lambertVC, setup.shadows);
+  if (!params.has("nolife")) scene.add(traffic.group);
   const tracker = new PoiTracker(city.pois, save.discovered);
   const missions = new MissionManager(graph, city.pois, graph.nearestNode(spawn.pos));
   const markers = new MissionMarkers(STOP_RADIUS);
@@ -441,6 +454,9 @@ async function start(): Promise<void> {
       camera.lookAt(physics.x, physics.y, physics.z);
     } else {
       physics.update(input, dt);
+      traffic.update(dt, physics);
+      const bump = traffic.collide(physics);
+      if (bump > 0) physics.impact = Math.max(physics.impact, bump);
       follow.update(physics, dt);
 
       tracker.update(pos);
@@ -453,6 +469,9 @@ async function start(): Promise<void> {
       }
       missions.update(pos, dt);
     }
+
+    peds.update(dt, camera, physics.x, physics.z);
+    if (debug) document.documentElement.dataset.life = `traffico ${traffic.active} pedoni ${peds.mesh.count}`;
 
     // modello
     vehicle.root.position.set(physics.x, physics.y, physics.z);
@@ -540,7 +559,7 @@ async function start(): Promise<void> {
 
   // Hook di test (solo con ?debug): permette di pilotare la simulazione da script
   if (DEBUG) {
-    (window as unknown as { __game: unknown }).__game = { physics, input, follow, walls, surface, missions, tracker, menu, graph, sound, scene };
+    (window as unknown as { __game: unknown }).__game = { physics, input, follow, walls, surface, missions, tracker, menu, graph, sound, scene, traffic, peds };
   }
 }
 

@@ -57,7 +57,7 @@ Parametri URL:
 - `?play` — salta il menu e parte subito.
 - `?quality=low|medium|high` — forza un preset grafico (vedi sotto).
 - `?noshadows` — disattiva le ombre.
-- `?nodetails` — nasconde balconi, arredo e alberi.
+- `?nodetails`, `?nolife` (niente traffico né pedoni) — nasconde balconi, arredo e alberi.
 
 ## Dati
 
