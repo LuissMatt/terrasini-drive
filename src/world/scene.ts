@@ -18,8 +18,9 @@ export interface SceneSetup {
 /** Direzione del sole (verso il sole): ovest-sud-ovest, alto ~28° sull'orizzonte. */
 export const SUN_DIR = new THREE.Vector3(-0.8, 0.53, 0.28).normalize();
 
-export const FOG_NEAR = 180;
-export const FOG_FAR = 750;
+/** Inizio e fine predefiniti della foschia (m); la fine dipende dal preset grafico. */
+export const FOG_NEAR = 220;
+export const FOG_FAR = 1300;
 
 /**
  * Cupola del cielo: gradiente secondo la direzione dello sguardo (l'orizzonte coincide sempre con quello
@@ -93,7 +94,7 @@ export function createScene(canvas: HTMLCanvasElement, opts: { preset: QualityPr
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(COLORS.horizon, FOG_NEAR, FOG_FAR);
 
-  const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 1, FOG_FAR + 200);
+  const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 1, FOG_FAR + 200);
 
   // luce di pomeriggio: sole basso (~28°) da ovest-sud-ovest, così le pareti con orientamenti diversi
   // ricevono luce diversa; cielo azzurro sopra e riflesso caldo del suolo sotto (luce emisferica)

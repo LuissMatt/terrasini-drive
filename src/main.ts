@@ -25,6 +25,7 @@ import { createScene, FOG_FAR, FOG_NEAR } from "./world/scene";
 import { detectMobile, loadQuality, PRESETS, QUALITY_ORDER, saveQuality } from "./settings";
 import { breakwaterOutline, buildEnvironment, extendRing, PIER_TOP } from "./world/sea";
 import { TerrainTiles } from "./world/terrain";
+import { Skyline } from "./world/skyline";
 import {
   balconyRailGeometry, balconySlabGeometry, carGeometry, createRailMaterial, DetailManager, lampGeometry, palmGeometry, pineGeometry,
   potGeometry, treeGeometry,
@@ -88,6 +89,15 @@ async function start(): Promise<void> {
   scene.add(chunks.group);
   chunks.extraMaterials.push(terrainTiles.material);
 
+  // skyline: la città intera a basso dettaglio, oltre il raggio dei chunk
+  const skyline = await Skyline.load("data/", ground);
+  if (skyline) {
+    scene.add(skyline.group);
+    chunks.extraMaterials.push(skyline.material);
+  }
+  /** Gli edifici dettagliati coprono il raggio dei chunk: lì la skyline si nasconde. */
+  const hideSkyline = (x: number, z: number) => skyline?.setHidden(x, z, (ORBIT ? 900 : 700) - 60);
+
   // dettagli in istanze: una draw call per tipo
   const details = new DetailManager();
   details.addKind("balcony", [balconySlabGeometry(), balconyRailGeometry()], [new THREE.MeshLambertMaterial({ vertexColors: true }), createRailMaterial()], preset.detailCap, preset.detailRadius, setup.shadows);
@@ -135,8 +145,8 @@ async function start(): Promise<void> {
   const updateFog = () => {
     // la nebbia si allontana quando la camera sale, così la vista dall'alto resta leggibile
     const lift = Math.max(0, camera.position.y - ground(camera.position.x, camera.position.z) - 20) * 0.9;
-    fog.near = FOG_NEAR + lift;
-    fog.far = FOG_FAR + lift;
+    fog.near = FOG_NEAR * (preset.fogFar / FOG_FAR) + lift;
+    fog.far = preset.fogFar + lift;
     if (Math.abs(camera.far - (fog.far + 200)) > 20) {
       camera.far = fog.far + 200;
       camera.updateProjectionMatrix();
@@ -204,6 +214,7 @@ async function start(): Promise<void> {
         updateDetails(controls.target.x, controls.target.z, true);
       }
       setup.followSun(controls.target.x, controls.target.z);
+      hideSkyline(controls.target.x, controls.target.z);
       updateFog();
       env.update(dt);
       updatePoiMarkers(poiMarkers, camera);
@@ -259,6 +270,21 @@ async function start(): Promise<void> {
     if (e.code === "KeyN" && !e.repeat) hud.setMuted(sound.toggleMuted());
   });
   const follow = new FollowCamera(camera, ground);
+  // muri degli edifici (non auto parcheggiate né alberi) che coprono la vista
+  follow.occlusion = (ax, az, bx, bz) => {
+    let best = 1;
+    const mx = (ax + bx) / 2, mz = (az + bz) / 2, r = Math.hypot(bx - ax, bz - az) / 2 + 2;
+    for (const w of walls.wallsNear(mx, mz, r)) {
+      if (w.chunk.startsWith("cars_") || w.chunk === "breakwaters") continue;
+      const ex = w.bx - w.ax, ez = w.bz - w.az, dx = bx - ax, dz = bz - az;
+      const den = dx * ez - dz * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((w.ax - ax) * ez - (w.az - az) * ex) / den;
+      const u = ((w.ax - ax) * dz - (w.az - az) * dx) / den;
+      if (t > 0.02 && t < best && u >= 0 && u <= 1) best = t;
+    }
+    return best;
+  };
   input.onAction((a) => {
     if (menu.open) return;
     if (a === "camera") follow.cycle();
@@ -479,6 +505,7 @@ async function start(): Promise<void> {
     });
 
     setup.followSun(physics.x, physics.z);
+    hideSkyline(physics.x, physics.z);
     updateFog();
     env.update(dt);
     renderer.render(scene, camera);

@@ -1078,6 +1078,22 @@ const trees: Tree[] = [];
   }
 }
 
+// ───────────────────────────── Skyline ─────────────────────────────
+// Tutti gli edifici a basso dettaglio (contorno semplificato, altezza, colore): il gioco li mostra
+// oltre il raggio dei chunk, così la città si vede anche da lontano.
+const skyColors: string[] = [];
+const skyline: number[][] = [];
+for (const b of buildings) {
+  const s = simplifyPolygon(b.outline, [], 1.2).outer;
+  const ring = s.length >= 3 ? s : b.outline;
+  let ci = skyColors.indexOf(b.color);
+  if (ci < 0) { ci = skyColors.length; skyColors.push(b.color); }
+  let ri = skyColors.indexOf(b.roof);
+  if (ri < 0) { ri = skyColors.length; skyColors.push(b.roof); }
+  skyline.push([Math.round(b.height * 10) / 10, ci, ri, ...ring.flatMap((p) => [Math.round(p[0] * 2) / 2, Math.round(p[1] * 2) / 2])]);
+}
+const skyGz = writeJson(join(OUT_DIR, "skyline.json"), { colors: skyColors, b: skyline });
+
 const spawnOk = pois.some((p) => p.id === CITY.spawn);
 const city: CityData = {
   meta: {
@@ -1136,6 +1152,6 @@ if (todo.length) console.log(`  TODO descrizioni mancanti: ${todo.join(", ")}`);
 if (!spawnOk) console.log(`  ⚠ spawn "${CITY.spawn}" non è un POI valido`);
 console.log(terrainStats + terrainStats2);
 console.log(`Alberi: ${trees.length} (da OSM ${trees.filter((t) => t.osm).length}; decorativi: ${count(trees.filter((t) => !t.osm).map((t) => t.kind))})`);
-console.log(`Chunk: ${chunkRefs.length} celle da ${CS} m`);
+console.log(`Chunk: ${chunkRefs.length} celle da ${CS} m; skyline ${(skyGz / 1024).toFixed(0)} KB gz`);
 console.log(`File: city.json ${(cityGz / 1024).toFixed(0)} KB gz · totale ${(totalRaw / 1e6).toFixed(2)} MB (${(totalGz / 1e6).toFixed(2)} MB gzip, limite 5 MB)`);
 if (totalGz > 5e6) console.log("  ⚠ supera il limite di 5 MB gzip!");

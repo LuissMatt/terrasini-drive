@@ -223,6 +223,29 @@ Vincoli: solo asset generati da codice o CC0; su mobile almeno 30 fps; preset gr
   decorativi in parchi e prati e palme nelle piazze, segnati `osm: false` nei dati.)
 - **6.6 Atmosfera.** Cielo con gradiente e sole, nebbia calda in lontananza. ✅
 
+**Fase 7 — Stile e vita**
+
+Riferimento per il livello di resa (non per gli asset): visuale alta, città fitta e animata.
+Si lavora una sotto-fase alla volta, con uno screenshot alla fine di ognuna.
+Vincoli: 30 fps su un iPhone recente con preset Medio; LOD e culling per chunk; solo asset generati da codice,
+CC0 o dell'autore.
+
+- **7.1 Telecamera.** Visuale alta e arretrata, FOV ~65, foschia calda in lontananza; skyline lontano visibile
+  (edifici a basso dettaglio oltre il raggio dei chunk).
+- **7.2 Facciate modulari.** "Campate" da un texture atlas: finestra con persiane, balcone in ferro battuto,
+  tapparella, negozio con insegna, portone, garage. Ogni edificio sceglie in modo deterministico la sequenza di
+  campate, il colore dell'intonaco e i cornicioni. Sulle vie principali il piano terra ha negozi con insegne
+  generiche (Panificio, Tabacchi, Farmacia, Pescheria, Bar…). Le texture provvisorie sono generate dal codice;
+  la pipeline accetta quelle dell'autore in `/assets/facades` (formato nel README) e le converte in KTX2.
+- **7.3 Strade.** Asfalto scuro con rattoppi e macchie, strisce di mezzeria e di bordo, marciapiedi con
+  mattonelle e cordolo.
+- **7.4 Vita statica.** Auto parcheggiate sui due lati (modelli low-poly generati, colori vari), alberi grandi e
+  palme, lampioni, cassonetti. Tutto con InstancedMesh.
+- **7.5 Vita dinamica.** Traffico sul grafo stradale (auto, Ape, autobus) con precedenza e distanza di
+  sicurezza; pedoni come sprite billboard animati sui marciapiedi.
+- **7.6 HUD.** Nome della via con quartiere/contrada, orologio di gioco con ciclo giorno/notte, soldi guadagnati
+  con le consegne.
+
 ---
 
 ## 10. Sviluppi futuri (non nell'MVP)
