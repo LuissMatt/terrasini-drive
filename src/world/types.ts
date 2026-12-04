@@ -1,0 +1,105 @@
+/**
+ * Formato dei dati della città, condiviso tra pipeline (scrittura) e gioco (lettura).
+ * Coordinate in metri sul piano locale: x = est, z = sud. Un punto è [x, z].
+ */
+export type Vec2 = [number, number];
+export type Ring = Vec2[];
+
+export type BuildingKind = "house" | "church" | "garage" | "public" | "commercial" | "industrial" | "other";
+
+export interface Building {
+  id: number; // id OSM
+  outline: Ring; // anello esterno, senso antiorario (visto dall'alto, x→est, z→sud)
+  holes?: Ring[];
+  height: number;
+  kind: BuildingKind;
+  color: string; // hex muro
+  roof: string; // hex tetto
+  source: "osm" | "ms"; // ms = Microsoft ML Buildings via Overture
+}
+
+export type RoadKind =
+  | "primary" | "secondary" | "tertiary" | "residential" | "unclassified"
+  | "living_street" | "pedestrian" | "service" | "track" | "footway" | "other";
+
+export interface Road {
+  id: number;
+  kind: RoadKind;
+  name?: string;
+  width: number;
+  drivable: boolean;
+  points: Vec2[];
+}
+
+export type AreaKind = "beach" | "park" | "grass" | "residential" | "farmland" | "harbour" | "square" | "cemetery" | "island" | "water" | "pier" | "other";
+
+export interface Area {
+  id: number;
+  kind: AreaKind;
+  name?: string;
+  outline: Ring;
+  holes?: Ring[];
+}
+
+export interface Line {
+  id: number;
+  kind: "cliff" | "pier" | "breakwater";
+  points: Vec2[];
+}
+
+export interface Poi {
+  id: string;
+  name: string;
+  description: string;
+  pos: Vec2;
+  radius: number;
+  category: string;
+  curated: boolean;
+}
+
+export interface GraphNode { id: number; p: Vec2 }
+export interface GraphEdge {
+  a: number; // indice in nodes
+  b: number;
+  length: number;
+  name?: string;
+  kind: RoadKind;
+  oneway: boolean; // true = percorribile solo da a verso b
+  /** Il veicolo non ci passa: un edificio è a meno di ~1 m dalla mezzeria (dati OSM/edifici non allineati). */
+  blocked?: true;
+  points: Vec2[]; // polilinea da a a b (estremi inclusi)
+}
+
+export interface ChunkRef { key: string; cx: number; cz: number; file: string; buildings: number; roads: number }
+
+export interface CityMeta {
+  name: string;
+  generated: string;
+  origin: { lat: number; lon: number };
+  bounds: { minX: number; minZ: number; maxX: number; maxZ: number };
+  chunkSize: number;
+  spawn: string;
+  attribution: string;
+  /** Crediti delle fonti dati, da mostrare nella schermata Crediti. */
+  credits: { text: string; url: string }[];
+}
+
+export interface CityData {
+  meta: CityMeta;
+  sea: Ring[]; // poligoni del mare
+  areas: Area[];
+  lines: Line[];
+  pois: Poi[];
+  graph: { nodes: GraphNode[]; edges: GraphEdge[] };
+  chunks: ChunkRef[];
+}
+
+export interface ChunkData {
+  key: string;
+  cx: number;
+  cz: number;
+  buildings: Building[];
+  roads: Road[];
+}
+
+export const chunkKey = (cx: number, cz: number): string => `${cx}_${cz}`;

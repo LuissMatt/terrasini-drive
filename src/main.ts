@@ -1,0 +1,425 @@
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import "./style.css";
+import { Sound } from "./audio/sound";
+import { VEHICLE } from "../config/vehicle";
+import { DEBUG, DebugOverlay } from "./ui/debug";
+import { Input } from "./ui/input";
+import { createTouchControls } from "./ui/touch";
+import { formatTime, Hud } from "./ui/hud";
+import { Menu } from "./ui/menus";
+import { BigMap, CityMapImage, Minimap } from "./ui/minimap";
+import { MissionMarkers } from "./game/markers";
+import { MissionManager, STOP_RADIUS } from "./game/missions";
+import { PoiTracker } from "./game/pois";
+import { RoadGraph } from "./game/route";
+import { loadSave, writeSave } from "./game/state";
+import { FollowCamera } from "./vehicle/camera";
+import { CollisionWorld } from "./vehicle/collisions";
+import { buildVehicleModel } from "./vehicle/model";
+import { VehiclePhysics } from "./vehicle/physics";
+import { ChunkManager } from "./world/chunks";
+import { CityLoader } from "./world/loader";
+import { buildPoiMarkers, updatePoiMarkers } from "./world/poiMarkers";
+import { createScene, FOG_FAR, FOG_NEAR } from "./world/scene";
+import { breakwaterOutline, buildEnvironment, extendRing } from "./world/sea";
+import { SurfaceIndex } from "./world/surface";
+import type { CityData, Vec2 } from "./world/types";
+
+const canvas = document.getElementById("game") as HTMLCanvasElement;
+const loading = document.getElementById("loading")!;
+const params = new URLSearchParams(location.search);
+const ORBIT = params.has("orbit");
+
+/** Punto di partenza: il nodo del grafo stradale più vicino al POI di spawn, orientato lungo la strada. */
+function findSpawn(city: CityData): { pos: Vec2; heading: number } {
+  const poi = city.pois.find((p) => p.id === city.meta.spawn)?.pos ?? [0, 0];
+  let best = 0, bestD = Infinity;
+  city.graph.nodes.forEach((n, i) => {
+    const d = Math.hypot(n.p[0] - poi[0], n.p[1] - poi[1]);
+    if (d < bestD) { bestD = d; best = i; }
+  });
+  const node = city.graph.nodes[best]!;
+  const edge = city.graph.edges.find((e) => e.a === best) ?? city.graph.edges.find((e) => e.b === best);
+  let heading = 0;
+  if (edge) {
+    const pts = edge.a === best ? edge.points : edge.points.slice().reverse();
+    const next = pts[1] ?? pts[0]!;
+    heading = Math.atan2(next[0] - node.p[0], next[1] - node.p[1]);
+  }
+  return { pos: node.p, heading };
+}
+
+async function start(): Promise<void> {
+  const t0 = performance.now();
+  const loader = await CityLoader.load("data/");
+  const city = loader.city;
+
+  const setup = createScene(canvas, { shadows: params.has("noshadows") ? false : undefined });
+  const { renderer, scene, camera } = setup;
+
+  const env = buildEnvironment(city);
+  scene.add(env.group);
+
+  const chunks = new ChunkManager(loader, { loadRadius: ORBIT ? 900 : 700, unloadMargin: 150, shadows: setup.shadows });
+  scene.add(chunks.group);
+
+  // Collisioni: muri degli edifici dei chunk caricati
+  const walls = new CollisionWorld();
+  chunks.onChange((c, added) => {
+    if (added) walls.addChunk(c.ref.key, c.data.buildings);
+    else walls.removeChunk(c.ref.key);
+  });
+  walls.addRings("breakwaters", city.lines.filter((l) => l.kind === "breakwater").map(breakwaterOutline));
+  const surface = new SurfaceIndex(city, city.sea.map((r) => extendRing(r, city.meta.bounds)));
+
+  const poiMarkers = buildPoiMarkers(city.pois.filter((p) => p.curated));
+  scene.add(poiMarkers);
+
+  const debug = DEBUG ? new DebugOverlay(renderer, scene, chunks, city.meta.chunkSize) : null;
+  const fog = scene.fog as THREE.Fog;
+  const updateFog = () => {
+    // la nebbia si allontana quando la camera sale, così la vista dall'alto resta leggibile
+    const lift = Math.max(0, camera.position.y - 20) * 0.9;
+    fog.near = FOG_NEAR + lift;
+    fog.far = FOG_FAR + lift;
+    if (Math.abs(camera.far - (fog.far + 200)) > 20) {
+      camera.far = fog.far + 200;
+      camera.updateProjectionMatrix();
+    }
+  };
+
+  const timer = new THREE.Timer();
+  const hint = document.querySelector<HTMLElement>(".hint")!;
+
+  if (ORBIT) {
+    // ── Telecamera libera (esplorazione / debug)
+    const spawn = city.pois.find((p) => p.id === city.meta.spawn)?.pos ?? [0, 0];
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(spawn[0], 0, spawn[1]);
+    camera.position.set(spawn[0] - 160, 140, spawn[1] + 160);
+    const cam = params.get("cam")?.split(",").map(Number);
+    const look = params.get("look")?.split(",").map(Number);
+    if (look?.length === 2) controls.target.set(look[0]!, 0, look[1]!);
+    if (cam?.length === 3) camera.position.set(cam[0]!, cam[1]!, cam[2]!);
+    controls.enableDamping = true;
+    controls.maxPolarAngle = Math.PI * 0.47;
+    controls.minDistance = 15;
+    controls.maxDistance = 1200;
+    controls.screenSpacePanning = false;
+    controls.update();
+
+    await chunks.update(controls.target.x, controls.target.z);
+    loading.classList.add("hidden");
+    hint.textContent = "Trascina per ruotare · tasto destro / due dita per spostare · rotella per zoom · WASD per muoversi";
+    // ?clean: inquadratura pulita (per immagini di presentazione), senza etichette né suggerimenti
+    if (params.has("clean")) {
+      scene.remove(poiMarkers);
+      hint.remove();
+    }
+
+    const keys = new Set<string>();
+    addEventListener("keydown", (e) => keys.add(e.code));
+    addEventListener("keyup", (e) => keys.delete(e.code));
+    const fwd = new THREE.Vector3(), right = new THREE.Vector3(), move = new THREE.Vector3();
+    let chunkTimer = 0;
+    renderer.setAnimationLoop((time: number) => {
+      timer.update(time);
+      const dt = Math.min(timer.getDelta(), 0.1);
+      move.set(0, 0, 0);
+      camera.getWorldDirection(fwd);
+      fwd.y = 0;
+      fwd.normalize();
+      right.crossVectors(fwd, camera.up).normalize();
+      if (keys.has("KeyW") || keys.has("ArrowUp")) move.add(fwd);
+      if (keys.has("KeyS") || keys.has("ArrowDown")) move.sub(fwd);
+      if (keys.has("KeyD") || keys.has("ArrowRight")) move.add(right);
+      if (keys.has("KeyA") || keys.has("ArrowLeft")) move.sub(right);
+      if (move.lengthSq() > 0) {
+        move.normalize().multiplyScalar((40 + camera.position.distanceTo(controls.target) * 0.8) * dt);
+        controls.target.add(move);
+        camera.position.add(move);
+      }
+      controls.update();
+      chunkTimer -= dt;
+      if (chunkTimer <= 0) {
+        chunkTimer = 0.3;
+        void chunks.update(controls.target.x, controls.target.z);
+      }
+      setup.followSun(controls.target.x, controls.target.z);
+      updateFog();
+      env.update(dt);
+      updatePoiMarkers(poiMarkers, camera);
+      renderer.render(scene, camera);
+      debug?.update(dt, `target x ${controls.target.x.toFixed(0)} z ${controls.target.z.toFixed(0)}`);
+    });
+    console.info(`Terrasini caricata in ${((performance.now() - t0) / 1000).toFixed(2)} s`);
+    return;
+  }
+
+  // ── Guida
+  camera.near = 0.3;
+  camera.updateProjectionMatrix();
+  // le etichette 3D dei POI servono solo nella vista libera: in gioco si scoprono guidando
+  scene.remove(poiMarkers);
+
+  const vehicle = buildVehicleModel();
+  scene.add(vehicle.root);
+  const physics = new VehiclePhysics(walls, surface);
+  const spawn = findSpawn(city);
+  // per i test: ?at=x,z,direzioneInGradi
+  const at = params.get("at")?.split(",").map(Number);
+  if (at && at.length >= 2) physics.place([at[0]!, at[1]!], ((at[2] ?? 0) * Math.PI) / 180);
+  else physics.place(spawn.pos, spawn.heading);
+
+  // Mappa: immagine della città, minimappa e mappa grande
+  const mapImage = new CityMapImage(city);
+  chunks.onChange((c, added) => {
+    if (added) mapImage.addBuildings(c.ref.key, c.data.buildings);
+  });
+
+  // Stato di gioco
+  const save = loadSave();
+  const graph = new RoadGraph(city);
+  const tracker = new PoiTracker(city.pois, save.discovered);
+  const missions = new MissionManager(graph, city.pois, graph.nearestNode(spawn.pos));
+  const markers = new MissionMarkers(STOP_RADIUS);
+  scene.add(markers.group);
+
+  const hud = new Hud();
+  const minimap = new Minimap(mapImage, setup.isMobile ? 130 : 170);
+  hud.root.appendChild(minimap.el);
+  const bigMap = new BigMap(mapImage, city);
+  hud.root.appendChild(bigMap.el);
+  hud.setPois(tracker.count, tracker.total);
+
+  const input = new Input();
+  const sound = new Sound();
+  hud.setMuted(sound.muted);
+  hud.muteButton.addEventListener("click", () => hud.setMuted(sound.toggleMuted()));
+  addEventListener("keydown", (e) => {
+    if (e.code === "KeyN" && !e.repeat) hud.setMuted(sound.toggleMuted());
+  });
+  const follow = new FollowCamera(camera);
+  input.onAction((a) => {
+    if (menu.open) return;
+    if (a === "camera") follow.cycle();
+    if (a === "horn") sound.beep();
+    if (a === "map") bigMap.toggle();
+  });
+  if (setup.isMobile || params.has("touch")) {
+    document.body.classList.add("touch");
+    createTouchControls(input);
+  }
+  hint.remove();
+
+  const persist = () => {
+    save.discovered = tracker.discoveredIds;
+    writeSave(save);
+  };
+  tracker.onDiscover((p) => {
+    sound.jingle("poi");
+    hud.toast(`Hai scoperto: ${p.name}`, p.description || `${tracker.count} luoghi su ${tracker.total}`, "poi", 4000);
+    hud.setPois(tracker.count, tracker.total);
+    persist();
+  });
+
+  let nextMissionIn = 2;
+  missions.on((e) => {
+    const m = e.mission;
+    sound.jingle(e.type);
+    if (e.type === "new") {
+      hud.toast("Nuova consegna", `Ritira ${m.cargo}: ${m.from.name}`, "info");
+    } else if (e.type === "picked") {
+      hud.toast("Carico ritirato!", `Porta ${m.cargo} a ${m.to.name} entro ${formatTime(m.timeLimit)}`, "info");
+    } else if (e.type === "delivered") {
+      const record = e.score > save.bestDelivery;
+      save.deliveries++;
+      save.bestDelivery = Math.max(save.bestDelivery, e.score);
+      save.bestSession = Math.max(save.bestSession, missions.sessionScore);
+      persist();
+      hud.toast(record ? `Consegnato! Nuovo record: ${e.score}` : `Consegnato! +${e.score}`, `Tempo avanzato: ${formatTime(m.timeLeft)}`, "good", 4500);
+      nextMissionIn = 4;
+    } else {
+      hud.toast("Tempo scaduto", `${m.cargo} non è arrivato a ${m.to.name}`, "bad", 4500);
+      nextMissionIn = 4;
+    }
+  });
+
+  const menu = new Menu(city.meta, () => {
+    sound.unlock();
+    document.body.classList.remove("menu-open");
+    hud.setVisible(true);
+    timer.reset();
+  }, () => ({
+    bestDelivery: save.bestDelivery,
+    bestSession: save.bestSession,
+    deliveries: save.deliveries,
+    discovered: tracker.count,
+    totalPois: tracker.total,
+  }));
+  document.body.classList.add("menu-open");
+  hud.setVisible(false);
+  hud.menuButton.addEventListener("click", () => {
+    document.body.classList.add("menu-open");
+    hud.setVisible(false);
+    bigMap.toggle(false);
+    menu.show();
+  });
+  addEventListener("keydown", (e) => {
+    if ((e.code === "Escape" || e.code === "KeyP") && menu.open) {
+      document.body.classList.add("menu-open");
+      hud.setVisible(false);
+      bigMap.toggle(false);
+    }
+  });
+
+  await chunks.update(physics.x, physics.z);
+  loading.classList.add("hidden");
+  console.info(`Terrasini caricata in ${((performance.now() - t0) / 1000).toFixed(2)} s`);
+
+  // Debug: collider degli edifici vicini (tasto L)
+  let colliderLines: THREE.LineSegments | null = null;
+  let showColliders = params.has("colliders");
+  let colliderTimer = 0;
+  if (debug) {
+    addEventListener("keydown", (e) => {
+      if (e.code === "KeyL") showColliders = !showColliders;
+    });
+  }
+  const colliderMat = new THREE.LineBasicMaterial({ color: 0xff00ff, depthTest: false, fog: false });
+  const updateColliders = () => {
+    if (colliderLines) {
+      scene.remove(colliderLines);
+      colliderLines.geometry.dispose();
+      colliderLines = null;
+    }
+    if (!showColliders) return;
+    const pos: number[] = [];
+    for (const w of walls.wallsNear(physics.x, physics.z, 60)) pos.push(w.ax, 0.4, w.az, w.bx, 0.4, w.bz);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    colliderLines = new THREE.LineSegments(g, colliderMat);
+    colliderLines.renderOrder = 10;
+    scene.add(colliderLines);
+  };
+
+  // Nome della via: si tiene l'ultimo per un attimo quando si attraversa un incrocio o si esce di strada
+  let streetName = "", streetHold = 0;
+  let chunkTimer = 0, mapTimer = 0, menuOrbit = 0;
+  const NO_NAME = "";
+  renderer.setAnimationLoop((time: number) => {
+    timer.update(time);
+    const dt = Math.min(timer.getDelta(), 0.05);
+    const pos: Vec2 = [physics.x, physics.z];
+
+    if (menu.open) {
+      // dietro al menu: lenta panoramica attorno al veicolo
+      menuOrbit += dt * 0.08;
+      camera.up.set(0, 1, 0);
+      camera.position.set(physics.x + Math.sin(menuOrbit) * 90, 55, physics.z + Math.cos(menuOrbit) * 90);
+      camera.lookAt(physics.x, 0, physics.z);
+    } else {
+      physics.update(input, dt);
+      follow.update(physics, dt);
+
+      tracker.update(pos);
+      if (!missions.mission || missions.mission.phase === "done" || missions.mission.phase === "failed") {
+        nextMissionIn -= dt;
+        if (nextMissionIn <= 0) {
+          nextMissionIn = 5;
+          missions.start(pos);
+        }
+      }
+      missions.update(pos, dt);
+    }
+
+    // modello
+    vehicle.root.position.set(physics.x, 0, physics.z);
+    vehicle.root.rotation.y = physics.heading;
+    vehicle.body.rotation.z = -physics.roll;
+    vehicle.fork.rotation.y = physics.steer;
+    vehicle.frontWheel.rotation.x = physics.wheelSpin;
+    for (const w of vehicle.rearWheels) w.rotation.x = physics.wheelSpin;
+
+    // missione: indicatori 3D e HUD
+    const m = missions.mission;
+    const target = missions.target;
+    const kind = m?.phase === "deliver" ? "deliver" : "pickup";
+    markers.update(dt, target?.pos ?? null, kind, pos, missions.pointAhead(pos));
+    if (m && target) {
+      const left = missions.route?.length ?? Math.hypot(target.pos[0] - pos[0], target.pos[1] - pos[1]);
+      hud.setMission({
+        title: m.phase === "pickup" ? `Ritira ${m.cargo}` : `Consegna ${m.cargo}`,
+        detail: `${m.phase === "pickup" ? "📦" : "🏁"} ${target.name} · ${left < 1000 ? `${Math.round(left / 10) * 10} m` : `${(left / 1000).toFixed(1)} km`}`,
+        // durante il ritiro il conto alla rovescia non è ancora partito: si mostra il tempo che si avrà
+        timer: m.phase === "deliver" ? `⏱ ${formatTime(m.timeLeft)}` : `⏳ ${formatTime(m.timeLimit)}`,
+        urgent: m.phase === "deliver" && m.timeLeft < 15,
+        score: `★ ${missions.sessionScore}`,
+      });
+    } else {
+      hud.setMission(m ? { title: "In attesa della prossima consegna…", detail: "", score: `★ ${missions.sessionScore}` } : null);
+    }
+
+    const edgeName = physics.surface.edge?.name;
+    if (edgeName) { streetName = edgeName; streetHold = 1.5; }
+    else if ((streetHold -= dt) <= 0) streetName = NO_NAME;
+    hud.setStreet(streetName);
+    hud.setSpeed(physics.kmh);
+
+    // minimappa a ~30 fps, mappa grande quando aperta
+    mapTimer -= dt;
+    if (mapTimer <= 0) {
+      mapTimer = 1 / 30;
+      const overlay = {
+        player: pos, heading: physics.heading, route: missions.route?.points ?? null,
+        target: target?.pos ?? null, targetKind: kind as "pickup" | "deliver",
+        pois: city.pois, isDiscovered: (id: string) => tracker.isDiscovered(id),
+      };
+      minimap.draw(overlay, physics.speed);
+      bigMap.draw(overlay);
+    }
+
+    chunkTimer -= dt;
+    if (chunkTimer <= 0) {
+      chunkTimer = 0.4;
+      void chunks.update(physics.x, physics.z);
+    }
+    if (debug) {
+      colliderTimer -= dt;
+      if (colliderTimer <= 0) {
+        colliderTimer = 0.3;
+        updateColliders();
+      }
+    }
+    const fast = Math.abs(physics.speed) > 4;
+    sound.update(dt, {
+      speedFrac: physics.speed / VEHICLE.maxSpeed,
+      throttle: !menu.open && input.throttle,
+      slip: (input.handbrake && fast ? 0.9 : 0) + (input.brake && physics.speed > 8 ? 0.45 : 0),
+      impact: physics.impact,
+      horn: input.horn,
+      active: !menu.open,
+    });
+
+    setup.followSun(physics.x, physics.z);
+    updateFog();
+    env.update(dt);
+    renderer.render(scene, camera);
+    debug?.update(
+      dt,
+      `${physics.kmh.toFixed(0)} km/h · ${physics.surface.kind}${edgeName ? ` (${edgeName})` : ""}` +
+        ` · x ${physics.x.toFixed(0)} z ${physics.z.toFixed(0)} · cam ${follow.mode}\n[L] collider edifici`,
+    );
+  });
+
+  // Hook di test (solo con ?debug): permette di pilotare la simulazione da script
+  if (DEBUG) {
+    (window as unknown as { __game: unknown }).__game = { physics, input, follow, walls, surface, missions, tracker, menu, graph, sound };
+  }
+}
+
+start().catch((err: unknown) => {
+  console.error(err);
+  loading.textContent = `Errore nel caricamento: ${(err as Error).message}`;
+});

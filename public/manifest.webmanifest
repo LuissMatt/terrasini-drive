@@ -1,0 +1,17 @@
+{
+  "name": "Terrasini Drive",
+  "short_name": "Terrasini Drive",
+  "description": "Consegne in motocarro per le strade vere di Terrasini, ricostruite dai dati OpenStreetMap.",
+  "lang": "it",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#dfe9ea",
+  "theme_color": "#4f9fd6",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

@@ -1,0 +1,208 @@
+# SPEC — Terrasini Drive
+
+Gioco di guida 3D nel browser ambientato a **Terrasini (PA)**, ricostruita fedelmente a partire dai dati **OpenStreetMap**. Gira su PC e smartphone, senza installazione.
+
+> Questo documento è la fonte di verità del progetto. Prima di scrivere codice leggilo tutto, poi lavora **una fase alla volta** (vedi §9). Alla fine di ogni fase verifica i criteri di accettazione e fermati per un riepilogo.
+
+---
+
+## 1. Obiettivo
+
+- Il giocatore guida un piccolo **motocarro a tre ruote** per le strade reali di Terrasini: centro storico, porto, lungomare, costa.
+- Le strade e gli edifici devono avere **posizione, forma e proporzioni reali** (da OSM). Lo stile grafico è **low-poly / stilizzato**, non fotorealistico.
+- Ci sono missioni semplici di consegna, punti di interesse da scoprire, una minimappa e un tachimetro.
+- Deve girare a **60 fps su PC** e almeno a **30 fps su uno smartphone di fascia media**.
+
+**Fuori scope per l'MVP:** multiplayer online, radio con musica, modelli 3D dettagliati dei monumenti, rilievo del terreno (vedi §10 per gli sviluppi futuri).
+
+---
+
+## 2. Stack tecnico
+
+| Area | Scelta |
+|---|---|
+| Build | **Vite** + **TypeScript** (strict) |
+| Rendering 3D | **three.js** |
+| Fisica veicolo | Arcade fatta a mano (niente motore fisico completo nell'MVP) |
+| Collisioni | 2D sul piano XZ contro i poligoni degli edifici (indice spaziale con griglia o `rbush`) |
+| UI / HUD | HTML + CSS sovrapposti al canvas (niente framework UI) |
+| Pipeline dati | Script **Node.js** (TypeScript, eseguiti con `tsx`) |
+| Geometria | `@turf/turf` per proiezioni e operazioni sui poligoni, `earcut` per triangolare |
+| Deploy | Sito statico (Netlify / Vercel / GitHub Pages) |
+
+Niente backend nell'MVP. Tutti i dati della città vengono precalcolati e serviti come file statici.
+
+---
+
+## 3. Area geografica
+
+- Città: **Terrasini (PA), Sicilia**.
+- Bounding box di partenza (**da verificare** su openstreetmap.org e regolare se serve):
+  - sud `38.140`, ovest `13.065`, nord `38.165`, est `13.100`
+- La bbox deve comprendere il centro storico, il porto, il lungomare e un tratto della costa a ovest (zona Cala Rossa).
+- Tieni la bbox in **un solo file di configurazione** (`config/city.ts`), così poi si può cambiare città modificando solo quel file.
+
+```ts
+// config/city.ts
+export const CITY = {
+  name: "Terrasini",
+  bbox: { south: 38.140, west: 13.065, north: 38.165, east: 13.100 },
+  origin: { lat: 38.1528, lon: 13.0836 }, // centro di proiezione, circa Piazza Duomo (da verificare)
+  spawn: "piazza-duomo",                   // id di un POI
+};
+```
+
+---
+
+## 4. Pipeline dati (`/pipeline`)
+
+### 4.1 Download
+Script `pipeline/fetch.ts`: interroga l'**Overpass API** sulla bbox e salva il risultato grezzo in `pipeline/raw/terrasini.osm.json`.
+
+Elementi da scaricare:
+- `highway=*` (strade; escludi `footway`, `steps`, `path`, `cycleway` dalla superficie guidabile ma tienili per la grafica)
+- `building=*` e `building:part=*`
+- `natural=coastline`, `natural=water`, `natural=beach`, `natural=cliff`
+- `leisure=park`, `landuse=*`, `amenity=place_of_worship`, `tourism=*`, `historic=*`, `place=square`, `harbour` / `man_made=pier` / `landuse=harbour`
+
+> ⚠️ **Se l'ambiente non riesce a raggiungere Overpass** (rete limitata), **non cercare altri modi per aggirare il blocco**. Fermati e chiedimi di scaricare il file a mano: esportarlo da https://overpass-turbo.eu con la query generata dallo script e metterlo in `pipeline/raw/`. Lo script deve quindi saper **stampare la query** (`--print-query`) e **leggere un file locale** già scaricato.
+
+### 4.2 Elaborazione
+Script `pipeline/build.ts`: legge i dati grezzi e produce `public/data/city.json` (più eventuali chunk).
+
+1. **Proiezione**: da lat/lon a metri locali (piano tangente centrato su `CITY.origin`). X = est, Z = sud (convenzione three.js), Y = altezza.
+2. **Edifici**:
+   - Altezza = `height` se c'è; altrimenti `building:levels × 3.2 m`; altrimenti un valore di default per tipo (casa 7 m, chiesa 14 m, garage 3 m) con una piccola variazione casuale **deterministica** (seed dall'id OSM).
+   - Semplifica i poligoni (tolleranza circa 0,3 m) e scarta quelli sotto i 6 m².
+   - Ogni edificio salva: contorno, altezza, tipo, colore della palette.
+3. **Strade**:
+   - Linee convertite in nastri di larghezza per tipo: `primary` 9 m, `secondary` 8 m, `tertiary` 7 m, `residential` / `unclassified` 5,5 m, `living_street` / `pedestrian` 4 m, `service` 3,5 m.
+   - Salva anche il **grafo stradale** (nodi + archi) per minimappa, GPS e missioni.
+4. **Mare e costa**: costruisci il poligono del mare a partire da `natural=coastline` dentro la bbox. Spiagge e scogliere come aree separate.
+5. **POI**: estrai i punti di interesse dai tag (`name` + `tourism` / `historic` / `amenity` / `place`). Uniscili con la lista curata in `config/pois.ts` (§6).
+6. **Chunking**: dividi la città in celle da 250 × 250 m per caricare e mostrare solo quelle vicine.
+7. **Report**: alla fine stampa i numeri (edifici, km di strade, POI trovati, peso dei file).
+
+Peso massimo dei dati: **meno di 5 MB compressi in gzip** per tutta la città.
+
+---
+
+## 5. Gioco (`/src`)
+
+### 5.1 Scena
+- Terreno piatto a quota 0 per l'MVP. Il mare è un piano animato in modo leggero (shader semplice o UV scorrevoli).
+- Edifici estrusi con `ExtrudeGeometry` o con geometria custom, **uniti per chunk** (un solo mesh per chunk) per ridurre le draw call.
+- Palette mediterranea: intonaco chiaro, ocra, rosa antico, tetti in cotto; mare turchese; cielo caldo.
+- Luce direzionale (sole) + luce ambientale/emisferica. Ombre attive solo su PC (disattivabili).
+- Nebbia leggera per nascondere il caricamento dei chunk lontani.
+
+### 5.2 Veicolo
+- Motocarro a tre ruote modellato con primitive three.js (cassone, cabina, 3 ruote). Niente modelli esterni nell'MVP.
+- Fisica arcade: accelerazione, freno/retromarcia, sterzo che dipende dalla velocità, attrito, velocità massima circa 60 km/h. Leggero rollio in curva.
+- Fuori dalle strade si rallenta (es. 40% di aderenza in meno), ma si può comunque passare.
+- Collisioni con gli edifici: il veicolo scivola lungo il muro senza attraversarlo. Niente danni nell'MVP.
+- Clacson (suono generato con WebAudio, niente file esterni).
+
+### 5.3 Telecamera
+- Terza persona che segue il veicolo con smorzamento. Tasto per cambiare vista (vicina / lontana / dall'alto).
+
+### 5.4 Comandi
+- **PC**: frecce o WASD, Spazio = freno a mano, H = clacson, C = cambia telecamera, M = mappa grande.
+- **Mobile**: due pulsanti per sterzare (sinistra/destra), pedali acceleratore/freno, pulsante clacson. Layout orizzontale, no zoom, a schermo intero (meta tag già pronti per web app).
+
+### 5.5 HUD
+- Tachimetro (km/h).
+- Minimappa in alto a destra, orientata secondo la direzione del veicolo, con strade, mare, il giocatore e l'obiettivo della missione.
+- Nome della via in cui ci si trova (dal grafo stradale).
+- Popup quando ci si avvicina a un POI ("Hai scoperto: …"), con un contatore dei POI scoperti.
+
+### 5.6 Missioni (MVP)
+- Missione di **consegna**: ritira in A, consegna in B, con un tempo limite calcolato dalla distanza sul grafo stradale.
+- A e B scelti tra i POI e i punti casuali sul grafo.
+- Freccia/indicatore 3D verso l'obiettivo + percorso evidenziato sulla minimappa.
+- Punteggio e record salvati in `localStorage` (dentro `try/catch`).
+
+### 5.7 Menu
+- Schermata iniziale: titolo, "Gioca", "Comandi", "Crediti".
+- La schermata **Crediti** deve mostrare: `© OpenStreetMap contributors` con il link a https://www.openstreetmap.org/copyright (licenza ODbL). L'attribuzione deve essere visibile anche in un angolo della schermata di gioco.
+
+---
+
+## 6. Punti di interesse curati (`config/pois.ts`)
+
+Lista di partenza. **Le coordinate non vanno inventate**: cercale nei dati OSM scaricati (per nome) e, se un luogo non si trova, segnalalo nel report invece di indovinare.
+
+- Piazza Duomo
+- Chiesa Madre (Maria SS. delle Grazie)
+- Palazzo d'Aumale (museo)
+- Porto di Terrasini
+- Cala Rossa
+- Lungomare / belvedere sul mare
+
+Ogni POI ha: `id`, `name`, `description` (1–2 frasi, **da lasciare vuota con TODO** se non è nota con certezza), coordinate, raggio di scoperta.
+
+---
+
+## 7. Struttura del progetto
+
+```
+terrasini-drive/
+├─ config/        city.ts, pois.ts, vehicle.ts
+├─ pipeline/      fetch.ts, build.ts, raw/ (ignorata da git)
+├─ public/data/   city.json + chunk generati
+├─ src/
+│  ├─ main.ts
+│  ├─ world/      loader, chunks, buildings, roads, sea
+│  ├─ vehicle/    model, physics, collisions
+│  ├─ game/       missions, pois, state
+│  ├─ ui/         hud, minimap, menus, touch controls
+│  └─ audio/      horn
+├─ SPEC.md
+└─ README.md     (come rigenerare i dati, avviare, fare il deploy)
+```
+
+Comandi npm: `data:fetch`, `data:build`, `dev`, `build`, `preview`.
+
+---
+
+## 8. Requisiti di qualità
+
+- TypeScript strict, niente `any` se non motivato.
+- Prestazioni: meno di 150 draw call per frame, dati di gioco caricati in meno di 3 s su 4G.
+- Con `?debug` nell'URL: contatore fps, wireframe, bordi dei chunk, collider degli edifici.
+- Niente asset protetti da copyright. Solo geometrie create nel codice, suoni generati, font open source.
+
+---
+
+## 9. Fasi di lavoro e criteri di accettazione
+
+**Fase 1 — Dati**
+- `data:fetch` + `data:build` funzionano. Il report mostra numeri plausibili (centinaia/migliaia di edifici).
+- ✅ Una pagina di debug mostra la mappa 2D vista dall'alto (canvas) con edifici, strade e mare. Il centro di Terrasini è riconoscibile confrontandolo con openstreetmap.org.
+
+**Fase 2 — Città 3D**
+- Edifici estrusi, strade, mare e chunk caricati in base alla distanza. Telecamera libera (orbit) per esplorare.
+- ✅ 60 fps su PC; la piazza e il porto sono riconoscibili.
+
+**Fase 3 — Guida**
+- Veicolo, fisica arcade, collisioni, telecamera che segue, comandi da tastiera e touch.
+- ✅ Si può guidare dal centro al porto senza attraversare edifici; su mobile si gioca con i pulsanti.
+
+**Fase 4 — Gioco**
+- HUD, minimappa, nome della via, POI, missioni di consegna, menu e crediti.
+- ✅ Una missione completa si può giocare dall'inizio alla fine; i record restano salvati.
+
+**Fase 5 — Rifinitura e deploy**
+- Palette, luci, nebbia, suoni, icona e meta tag per la condivisione, README.
+- ✅ Build di produzione pubblicata come sito statico e testata su un telefono vero.
+
+---
+
+## 10. Sviluppi futuri (non nell'MVP)
+
+- Rilievo del terreno da DEM (Terrasini sta su un terrazzo sopra il mare, con scogliere).
+- Modelli 3D più curati per Chiesa Madre e Palazzo d'Aumale.
+- Altri veicoli, traffico e pedoni semplici.
+- Radio con musica in licenza libera.
+- Multiplayer online (server WebSocket, es. Colyseus).
+- Altre città, cambiando solo `config/city.ts` e `config/pois.ts`.

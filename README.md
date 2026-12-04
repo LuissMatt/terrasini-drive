@@ -1,0 +1,112 @@
+# Terrasini Drive
+
+Gioco di guida 3D nel browser: consegne in motocarro per le strade vere di Terrasini (PA),
+ricostruite dai dati OpenStreetMap. Gira su PC e telefono, senza installare niente.
+La specifica completa è in `SPEC.md`.
+
+## Come si gioca
+
+Vai al punto **giallo** per ritirare il carico, poi portalo al punto **verde** prima che scada il
+tempo. Il tempo parte al ritiro e dipende dalla distanza sul grafo stradale. Più secondi avanzano,
+più punti. Guidando vicino ai luoghi della città li "scopri" (33 in tutto). Record e luoghi scoperti
+restano salvati nel browser.
+
+| Tastiera | Azione |
+|---|---|
+| **W A S D** / frecce | guida (**S** da fermo: retromarcia) |
+| **Spazio** | freno a mano |
+| **H** | clacson |
+| **C** | telecamera (vicina / lontana / dall'alto) |
+| **M** | mappa grande |
+| **N** | audio sì/no |
+| **Esc** / **P** | pausa e menu |
+
+Sul telefono compaiono i pulsanti touch: ◀ ▶ per sterzare, GAS e FRENO, più clacson, telecamera e
+mappa. Il gioco va in schermo intero al primo tocco e si gioca in orizzontale.
+
+## Sviluppo
+
+```bash
+npm install
+npm run dev               # gioco su http://localhost:5173/, mappa 2D di debug su /debug/
+npm run test:drive        # prove di guida senza grafica (vedi sotto)
+npm run build             # controllo dei tipi + build statica in dist/
+npm run preview           # serve dist/ in locale
+```
+
+`npm run test:drive` fa girare la fisica senza grafica. Controlla:
+- un percorso centro → porto;
+- che non si entri mai negli edifici;
+- la velocità massima;
+- 220 urti a 60 km/h;
+- che non si entri in mare;
+- che fuori strada si vada più piano;
+- cinque missioni complete guidate da un pilota automatico.
+
+Parametri URL:
+- `?debug` — fps, draw call, triangoli, superficie sotto le ruote. Tasti: **F** wireframe, **B** bordi
+  dei chunk, **L** collider degli edifici.
+- `?orbit` — telecamera libera invece della guida. Si può aggiungere `&look=x,z&cam=x,y,z` per
+  scegliere l'inquadratura (metri, origine = Piazza Duomo) e `&clean` per toglierne etichette e
+  suggerimenti.
+- `?at=x,z,gradi` — posizione e direzione iniziale del motocarro.
+- `?touch` — forza i comandi touch.
+- `?noshadows` — disattiva le ombre (sui telefoni sono già spente).
+
+## Dati
+
+```bash
+npm run data:fetch        # scarica OSM (Overpass) + edifici Overture → pipeline/raw/
+npm run data:build        # elabora → public/data/city.json + public/data/chunks/*.json
+```
+
+I dati elaborati sono già in `public/data/` (circa 0,2 MB compressi), quindi questi comandi servono
+solo per aggiornarli o per cambiare città.
+
+Se Overpass non è raggiungibile:
+1. esegui `npm run data:fetch -- --print-query`;
+2. lancia la query su https://overpass-turbo.eu ed esporta il JSON;
+3. esegui `npm run data:fetch -- --file <percorso>`.
+
+**Edifici.** Si usano quelli di OSM, più le sagome Microsoft ML (via Overture Maps, scaricate con
+DuckDB) dove OSM non ha edifici. Le altezze Microsoft non sono affidabili e vengono ignorate: si
+usano valori predefiniti. Per usare una sola fonte: `npm run data:fetch -- --only osm` oppure
+`--only overture`.
+
+**Altre città.** Si cambiano solo `config/city.ts` (bbox, origine) e `config/pois.ts` (luoghi
+curati, abbinati per id OSM).
+
+## Grafica e suoni
+
+Tutto è generato nel codice, senza asset esterni:
+- **Edifici.** Ogni chunk di 250 m diventa una sola geometria. Le finestre, le persiane verdi e i
+  portoni sono disegnati nello shader e svaniscono con la distanza.
+- **Cielo.** Una cupola con gradiente, il cui orizzonte coincide con la foschia.
+- **Suoni.** Sintetizzati con Web Audio: motore a due tempi, gomme, urti, clacson e jingle. L'audio
+  parte al primo tasto o tocco, come vogliono i browser.
+
+Obiettivi della specifica: meno di 150 draw call (in gioco circa 55–60), 60 fps su PC e 30 fps su
+telefono.
+
+## Pubblicazione
+
+La build è un sito statico: basta caricare il contenuto di `dist/` su un qualsiasi hosting statico,
+come GitHub Pages, Netlify o Vercel. I percorsi sono relativi (`base: "./"`), quindi funziona anche
+in una sottocartella.
+
+Per avere l'anteprima corretta quando si condivide il link (immagine `og.png`), indica l'indirizzo
+pubblico in fase di build:
+
+```bash
+SITE_URL=https://tuo-sito.example/terrasini/ npm run build
+```
+
+L'icona è in `public/icon.svg`, con le versioni PNG e il `manifest.webmanifest`. Aggiungendo il gioco
+alla schermata Home del telefono, si apre a schermo intero.
+
+## Crediti
+
+- Dati © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licenza ODbL.
+- Edifici aggiuntivi: Microsoft Building Footprints via
+  [Overture Maps Foundation](https://overturemaps.org), licenza ODbL.
+- Grafica 3D con [three.js](https://threejs.org) (MIT).

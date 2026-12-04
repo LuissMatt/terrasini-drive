@@ -1,0 +1,28 @@
+{
+  "name": "terrasini-drive",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "data:fetch": "tsx pipeline/fetch.ts",
+    "data:build": "tsx pipeline/build.ts",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test:drive": "tsx scripts/sim-drive.ts"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@duckdb/node-api": "^2.0.1-r.1",
+    "@turf/turf": "^7.5.1",
+    "@types/earcut": "^3.0.0",
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.187.0",
+    "earcut": "^3.2.4",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}
