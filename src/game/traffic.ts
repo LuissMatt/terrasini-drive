@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { CollisionWorld } from "../vehicle/collisions";
 import { carGeometry, PartsBuilder } from "../world/details";
 import type { CityData, GraphEdge, Vec2 } from "../world/types";
 
@@ -6,6 +7,7 @@ import type { CityData, GraphEdge, Vec2 } from "../world/types";
  * Traffico: auto, Ape e autobus che girano sul grafo stradale attorno al giocatore.
  * Tengono la destra, rispettano i sensi unici, mantengono la distanza da chi precede (giocatore compreso)
  * e agli incroci si danno precedenza: l'incrocio è "prenotato" da chi arriva per primo, gli altri aspettano.
+ * Urtati dal giocatore, escono di strada scivolando (il giocatore non si ferma).
  * Tutto in tre InstancedMesh (una draw call per tipo).
  */
 
@@ -31,6 +33,8 @@ interface Agent {
   color: THREE.Color;
   /** Secondi fermo: oltre un limite si toglie (ingorghi). */
   stuck: number;
+  /** Urtato dal giocatore: scivola via dalla strada girando su sé stesso, poi resta fermo e sparisce. */
+  knocked: { vx: number; vz: number; spin: number; t: number } | null;
 }
 
 function apeGeometry(): THREE.BufferGeometry {
@@ -185,7 +189,7 @@ export class Traffic {
       const palette = kind === Kind.Ape ? APE_COLORS : CAR_COLORS;
       const a: Agent = {
         kind, e, fwd, s, speed: SPEC[kind]!.max * 0.6, next: null, x: tmp.x, z: tmp.z, dx: tmp.dx, dz: tmp.dz,
-        heading: Math.atan2(tmp.dx, tmp.dz), color: kind === Kind.Bus ? BUS_COLOR : palette[Math.floor(this.rand() * palette.length)]!, stuck: 0,
+        heading: Math.atan2(tmp.dx, tmp.dz), color: kind === Kind.Bus ? BUS_COLOR : palette[Math.floor(this.rand() * palette.length)]!, stuck: 0, knocked: null,
       };
       this.agents.push(a);
       return;
@@ -201,7 +205,7 @@ export class Traffic {
     if (!this.edges.length) return;
     const { x: px, z: pz } = player;
     for (const a of [...this.agents]) {
-      if (Math.hypot(a.x - px, a.z - pz) > this.radius + 60 || a.stuck > 25) this.remove(a);
+      if (Math.hypot(a.x - px, a.z - pz) > this.radius + 60 || a.stuck > 25 || (a.knocked && a.knocked.t > 25)) this.remove(a);
     }
     // pochi alla volta, per non far comparire un gruppo intero nello stesso fotogramma
     for (let k = 0; k < 4 && this.agents.length < this.count; k++) this.spawn(px, pz, player.heading);
@@ -209,6 +213,7 @@ export class Traffic {
     const tmp = { x: 0, z: 0, dx: 0, dz: 0 };
     for (const a of this.agents) {
       const sp = SPEC[a.kind]!;
+      if (a.knocked) { this.slide(a, dt); continue; }
       const L = this.len(a.e);
       let target = a.e.kind === "residential" || a.e.kind === "unclassified" ? sp.max * 0.8 : sp.max;
 
@@ -301,30 +306,72 @@ export class Traffic {
     return a.fwd ? e.points[e.points.length - 1]! : e.points[0]!;
   }
 
-  /** Urto col giocatore: lo spinge fuori dal rettangolo del veicolo. Ritorna l'intensità (0 = nessun urto). */
+  /**
+   * Urto col giocatore: il veicolo urtato viene sbalzato di lato e fuori strada, il giocatore non si ferma
+   * (perde solo un po' di velocità). Ritorna l'intensità per il suono (0 = nessun urto nuovo).
+   */
   collide(p: { x: number; z: number; speed: number; heading: number }, radius = 0.9): number {
     let hit = 0;
+    const hx = Math.sin(p.heading), hz = Math.cos(p.heading);
     for (const a of this.agents) {
       const sp = SPEC[a.kind]!;
-      const vx = p.x - a.x, vz = p.z - a.z;
+      const vx = a.x - p.x, vz = a.z - p.z;
       if (vx * vx + vz * vz > (sp.len / 2 + radius + 1) ** 2) continue;
       const fx = Math.sin(a.heading), fz = Math.cos(a.heading);
-      const lz = vx * fx + vz * fz, lx = vx * fz - vz * fx;
+      const lz = -(vx * fx + vz * fz), lx = -(vx * fz - vz * fx); // giocatore nel riferimento del veicolo
       const ox = sp.wid / 2 + radius - Math.abs(lx), oz = sp.len / 2 + radius - Math.abs(lz);
       if (ox <= 0 || oz <= 0) continue;
-      if (ox < oz) {
-        const s = Math.sign(lx) || 1;
-        p.x += fz * ox * s; p.z += -fx * ox * s;
-      } else {
-        const s = Math.sign(lz) || 1;
-        p.x += fx * oz * s; p.z += fz * oz * s;
+      // il veicolo esce dalla sovrapposizione (si sposta lui, non il giocatore)
+      if (ox < oz) { const s = -(Math.sign(lx) || 1); a.x += fz * ox * s; a.z += -fx * ox * s; }
+      else { const s = -(Math.sign(lz) || 1); a.x += fx * oz * s; a.z += fz * oz * s; }
+      // spinta: verso dove va il giocatore e di lato (dalla parte in cui si trova il veicolo), almeno 5 m/s
+      const side = Math.sign(vx * hz - vz * hx) || 1; // >0: il veicolo è alla destra del giocatore
+      const sx = hz * side, sz = -hx * side;
+      const v = Math.max(5, Math.abs(p.speed) * 0.9);
+      const fwd = Math.sign(p.speed) || 1;
+      const kx = (hx * 0.55 * fwd + sx) * v, kz = (hz * 0.55 * fwd + sz) * v;
+      const fresh = !a.knocked;
+      if (a.knocked) { a.knocked.vx += kx * 0.5; a.knocked.vz += kz * 0.5; }
+      else a.knocked = { vx: kx, vz: kz, spin: (Math.random() < 0.5 ? -1 : 1) * (1.5 + Math.random() * 2) * Math.min(1, v / 8), t: 0 };
+      a.speed = 0; a.next = null;
+      for (const [k, r] of this.reserved) if (r === a) this.reserved.delete(k);
+      if (fresh) {
+        hit = Math.max(hit, Math.min(1, 0.3 + Math.abs(p.speed) / 14));
+        p.speed *= a.kind === Kind.Bus ? 0.75 : 0.9;
       }
-      hit = Math.max(hit, Math.min(1, Math.abs(p.speed) / 12));
-      p.speed *= -0.25;
-      a.speed = 0;
     }
     return hit;
   }
+
+  /** Veicolo urtato: scivola con attrito, gira su sé stesso e rimbalza sui muri. */
+  private slide(a: Agent, dt: number): void {
+    const k = a.knocked!;
+    k.t += dt;
+    const v = Math.hypot(k.vx, k.vz);
+    if (v > 1e-3) {
+      const nv = Math.max(0, v - 7 * dt); // gomme che strisciano: ~7 m/s²
+      k.vx *= nv / v; k.vz *= nv / v;
+    }
+    k.spin *= Math.exp(-2.2 * dt);
+    a.x += k.vx * dt; a.z += k.vz * dt;
+    a.heading += k.spin * dt;
+    if (this.walls) {
+      const q: Vec2 = [a.x, a.z];
+      const c = this.walls.resolveCircle(q, SPEC[a.kind]!.wid / 2 + 0.1);
+      if (c) {
+        a.x = q[0]; a.z = q[1];
+        const into = k.vx * c.nx + k.vz * c.nz;
+        if (into < 0) { k.vx -= 1.4 * into * c.nx; k.vz -= 1.4 * into * c.nz; k.vx *= 0.5; k.vz *= 0.5; }
+      }
+    }
+    a.dx = Math.sin(a.heading); a.dz = Math.cos(a.heading);
+  }
+
+  /** Muri degli edifici: le auto urtate ci sbattono contro invece di attraversarli. */
+  setWalls(w: CollisionWorld): void {
+    this.walls = w;
+  }
+  private walls: CollisionWorld | null = null;
 
   get active(): number {
     return this.agents.length;

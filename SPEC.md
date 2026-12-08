@@ -249,7 +249,10 @@ CC0 o dell'autore.
 - ✅ **7.4 Vita statica.** Auto parcheggiate sui due lati (modelli low-poly generati, colori vari), alberi grandi e
   palme, lampioni, cassonetti. Tutto con InstancedMesh.
 - ✅ **7.5 Vita dinamica.** Traffico sul grafo stradale (auto, Ape, autobus) con precedenza e distanza di
-  sicurezza; pedoni come sprite billboard animati sui marciapiedi.
+  sicurezza; pedoni come sprite billboard animati sui marciapiedi. Se il giocatore urta un veicolo del traffico,
+  quello viene sbalzato di lato e fuori strada: scivola girando su sé stesso, rimbalza sui muri e sparisce dopo
+  25 s. Il motocarro non viene respinto e perde solo il 10% della velocità (25% contro un autobus), così non
+  resta mai bloccato nel traffico.
 - ✅ **7.6 HUD.** Nome della via con quartiere/contrada, orologio di gioco con ciclo giorno/notte, soldi guadagnati
   con le consegne.
   Note: un giorno di gioco dura 24 minuti (si parte alle 7:15, `?time=` per provare altre ore); di notte si

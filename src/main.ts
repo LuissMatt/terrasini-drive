@@ -310,6 +310,7 @@ if (uNight > 0.01 && distance(vColor.rgb, vec3(${bulb.r.toFixed(4)}, ${bulb.g.to
   const graph = new RoadGraph(city);
   // traffico sul grafo stradale
   const traffic = new Traffic(city, ground, preset.traffic, 150, lambertVC, setup.shadows);
+  traffic.setWalls(walls);
   if (!params.has("nolife")) scene.add(traffic.group);
   const tracker = new PoiTracker(city.pois, save.discovered);
   const missions = new MissionManager(graph, city.pois, graph.nearestNode(spawn.pos));
