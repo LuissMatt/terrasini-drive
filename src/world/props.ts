@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { rayToEdges } from "./buildings";
 import type { Spot } from "./details";
 import { densify, distToPolyline, KERB_H, NearIndex, roadSurface, roadY, SURF, sidewalkWidth } from "./roads";
-import type { Building, Poi, Ring, Road, Tree, Vec2 } from "./types";
+import type { Building, Fence, Poi, Ring, Road, Tree, Vec2 } from "./types";
 
 /**
  * Arredo urbano di un chunk, in posizioni deterministiche (stesse ad ogni caricamento):
@@ -11,6 +11,9 @@ import type { Building, Poi, Ring, Road, Tree, Vec2 } from "./types";
  */
 export interface ChunkProps {
   lamp: Spot[];
+  /** Pali della luce alti e zincati (periferia). */
+  pole: Spot[];
+  bush: Spot[];
   car: Spot[];
   van: Spot[];
   bin: Spot[];
@@ -73,12 +76,12 @@ class EdgeGrid {
 }
 
 export function placeProps(
-  chunk: { cx: number; cz: number; roads: Road[]; buildings: Building[] },
+  chunk: { cx: number; cz: number; roads: Road[]; buildings: Building[]; fences?: Fence[] },
   chunkSize: number, ground: (x: number, z: number) => number, trees: Tree[], pois: Poi[],
   /** Edifici dei chunk vicini (le strade al bordo del chunk vedono anche quelli). */
   neighbourBuildings: Building[] = [],
 ): ChunkProps {
-  const out: ChunkProps = { lamp: [], car: [], van: [], bin: [], tree: [], pine: [], palm: [], carRings: [], wires: [] };
+  const out: ChunkProps = { lamp: [], pole: [], bush: [], car: [], van: [], bin: [], tree: [], pine: [], palm: [], carRings: [], wires: [] };
   const allB = [...chunk.buildings, ...neighbourBuildings];
   const edges = new EdgeGrid(allB);
   const near = new NearIndex(10);
@@ -109,9 +112,21 @@ export function placeProps(
     const y0 = roadY(r);
     const seed = Math.abs(r.id) % 100000;
 
+    // pali della luce alti, da un lato solo, a passo fisso (vie ricostruite dalle foto)
+    const poles = r.look?.poles;
+    if (poles) {
+      for (let d = poles.from; d < total - 2; d += poles.every) {
+        const { p, dir } = at(d);
+        const left: Vec2 = [-dir[1], dir[0]];
+        const off = (hw + (sw ? sw - 0.35 : 0.6)) * poles.side; // left = lato +1 di offsetLine
+        const q: Vec2 = [p[0] + left[0] * off, p[1] + left[1] * off];
+        if (inOther(q, r, 0.6)) continue;
+        out.pole.push({ x: q[0], y: ground(q[0], q[1]) + y0 + (sw ? KERB_H : 0), z: q[1], rot: Math.atan2(-left[0] * poles.side, -left[1] * poles.side) });
+      }
+    }
     // lampioni: ogni ~26 m, lati alterni, solo in paese
     let side = h2(seed, 1) < 0.5 ? 1 : -1;
-    for (let d = 6 + h2(seed, 2) * 10; d < total - 3; d += 24 + h2(seed, d) * 6, side = -side) {
+    for (let d = 6 + h2(seed, 2) * 10; !poles && d < total - 3; d += 24 + h2(seed, d) * 6, side = -side) {
       const { p, dir } = at(d);
       const left: Vec2 = [-dir[1], dir[0]];
       const off = hw + (sw ? 0.45 : 0.35);
@@ -128,13 +143,15 @@ export function placeProps(
         const da = at(Math.max(0, d - 7)).dir, db = at(Math.min(total, d + 7)).dir;
         if (da[0] * dir[0] + da[1] * dir[1] < 0.985 || db[0] * dir[0] + db[1] * dir[1] < 0.985) continue;
         const left: Vec2 = [-dir[1], dir[0]];
-        for (const sd of [1, -1]) {
+        const park = r.look?.parking;
+        if (park && (d < park.from || d > park.to)) continue;
+        for (const sd of park ? [park.side] : [1, -1]) {
           const roll = h2(seed + sd * 17, d * 3.1);
-          if (roll > 0.5) continue;
+          if (roll > (park ? 0.62 : 0.5)) continue;
           const isBins = roll < 0.035;
           const off = (hw - (isBins ? 0.65 : 0.2)) * sd;
           const c: Vec2 = [p[0] + left[0] * off, p[1] + left[1] * off];
-          if (!near.any(c, 12) || nearPoi(c)) continue;
+          if ((!park && !near.any(c, 12)) || nearPoi(c)) continue;
           const len = isBins ? 4.4 : CAR_LEN, wid = isBins ? 1.25 : CAR_WID;
           const corners: Vec2[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [
             c[0] + dir[0] * a! * len / 2 + left[0] * b! * wid / 2,
@@ -199,6 +216,18 @@ export function placeProps(
         const yb = ground(b[0], b[1]) + Math.min(R.b.height - 1, 4.6 + h2(seed, d + 1) * 1.2);
         out.wires.push([a[0], ya, a[1], b[0], yb, b[1]]);
       }
+    }
+  }
+
+  // recinzioni: ostacoli sottili lungo la linea
+  for (const f of chunk.fences ?? []) {
+    if (f.kind === "paletti") continue;
+    for (let i = 1; i < f.points.length; i++) {
+      const a = f.points[i - 1]!, b = f.points[i]!;
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (L < 0.05) continue;
+      const nx = ((b[1] - a[1]) / L) * 0.2, nz = (-(b[0] - a[0]) / L) * 0.2;
+      out.carRings.push([[a[0] + nx, a[1] + nz], [b[0] + nx, b[1] + nz], [b[0] - nx, b[1] - nz], [a[0] - nx, a[1] - nz]]);
     }
   }
 

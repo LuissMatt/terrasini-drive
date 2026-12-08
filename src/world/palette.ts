@@ -44,6 +44,8 @@ export const AREA_COLORS: Partial<Record<AreaKind, string>> = {
   beach: "#ecd8a0",
   park: "#9dbd6a",
   grass: "#b3c57d",
+  /** Incolto: erba secca e sterpaglia dei lotti vuoti. */
+  scrub: "#a6a067",
   farmland: "#c8bf86",
   cemetery: "#a8b88a",
   harbour: "#cdc6b8",
@@ -53,7 +55,7 @@ export const AREA_COLORS: Partial<Record<AreaKind, string>> = {
   // residential/other: si lascia il colore del terreno
 };
 export const AREA_LAYER: Partial<Record<AreaKind, number>> = {
-  farmland: 0, grass: 1, cemetery: 1, park: 2, harbour: 2, beach: 3, island: 3, square: 4, water: 4,
+  farmland: 0, scrub: 1, grass: 1, cemetery: 1, park: 2, harbour: 2, beach: 3, island: 3, square: 4, water: 4,
 };
 
 const cache = new Map<string, THREE.Color>();

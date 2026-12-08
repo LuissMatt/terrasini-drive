@@ -17,6 +17,47 @@ export interface Building {
   roof: string; // hex tetto
   source: "osm" | "ms"; // ms = Microsoft ML Buildings via Overture
   part?: 1; // casa ricavata dalla suddivisione di un blocco: altezza e colore già propri
+  /** Stile ricostruito a mano da foto (config/scenes.ts); assente = facciata generica. */
+  style?: BuildingStyle;
+  /** Per lo stile "loggia": direzione (versore x,z) verso cui guarda la facciata a gradoni. */
+  front?: Vec2;
+}
+
+/**
+ * Stili di edificio ricostruiti dalle foto:
+ * - loggia: palazzina bianca a gradoni con logge ad arco e ringhiere rosse (anni '70–'80);
+ * - rustico: casa non finita, telaio in cemento e tamponature in mattoni forati;
+ * - scheletro: solo pilastri e solai in cemento, senza muri;
+ * - villa: intonaco pieno e tetto a padiglione in tegole.
+ */
+export type BuildingStyle = "loggia" | "rustico" | "scheletro" | "villa";
+
+/** Recinzioni e muretti di confine (da config/scenes.ts). */
+export type FenceKind =
+  | "muro-ringhiera-rossa" // muretto bianco con ringhiera rossa a sbarre
+  | "cancello-rosso" // cancello in lamiera rossa
+  | "pietra-cancellata" // muretto rivestito in pietra con pilastri e cancellata nera
+  | "muro-pietra" // muro vecchio a blocchi di tufo
+  | "muretto-cemento" // muretto basso di cemento grezzo
+  | "lamiera" // cancello / recinzione in lamiera ondulata grigia
+  | "paletti"; // pali di un cancello aperto (fine dell'asfalto)
+
+export interface Fence {
+  kind: FenceKind;
+  points: Vec2[];
+}
+
+/** Aspetto di una strada ricostruita a mano (da config/scenes.ts). Lati: +1 / -1 come in offsetLine. */
+export interface RoadLook {
+  /** Lati con marciapiede (default: entrambi, dove ci sono case). */
+  sidewalks?: number[];
+  /** Marciapiede in lastre di cemento invece che in mattonelle. */
+  concrete?: true;
+  sidewalkWidth?: number;
+  /** Pali della luce alti (zincati) sul lato indicato, ogni `lampEvery` m. */
+  poles?: { side: number; every: number; from: number };
+  /** Auto parcheggiate solo su questo lato e in questo tratto (m dall'inizio). */
+  parking?: { side: number; from: number; to: number };
 }
 
 export type RoadKind =
@@ -30,9 +71,10 @@ export interface Road {
   width: number;
   drivable: boolean;
   points: Vec2[];
+  look?: RoadLook;
 }
 
-export type AreaKind = "beach" | "park" | "grass" | "residential" | "farmland" | "harbour" | "square" | "cemetery" | "island" | "water" | "pier" | "other";
+export type AreaKind = "scrub" | "beach" | "park" | "grass" | "residential" | "farmland" | "harbour" | "square" | "cemetery" | "island" | "water" | "pier" | "other";
 
 export interface Area {
   id: number;
@@ -101,7 +143,7 @@ export interface TerrainRef {
 /** Albero: da OSM (natural=tree, tree_row) o piantato dalla pipeline in parchi e piazze. */
 export interface Tree {
   p: Vec2;
-  kind: "tree" | "pine" | "palm";
+  kind: "tree" | "pine" | "palm" | "bush";
   /** true = posizione da OSM; false = decorativo (parchi e piazze). */
   osm: boolean;
 }
@@ -125,6 +167,7 @@ export interface ChunkData {
   cz: number;
   buildings: Building[];
   roads: Road[];
+  fences?: Fence[];
 }
 
 export const chunkKey = (cx: number, cz: number): string => `${cx}_${cz}`;

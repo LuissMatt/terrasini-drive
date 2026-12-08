@@ -257,6 +257,15 @@ CC0 o dell'autore.
   sono si mostra "Centro storico" nel centro e il nome del paese altrove: OSM nel riquadro ha una sola località
   (Magaggiari). Compenso di una consegna: 2,50 € + 1 € ogni 300 m + 4 centesimi per secondo avanzato.
 
+**Scene ricostruite dalle foto** (`config/scenes.ts`)
+- Vie rifatte a mano da foto reali, sopra i dati OSM. Gli edifici si scelgono con un punto dentro la sagoma e
+  prendono stile, altezza e colori. Gli stili sono `loggia` (palazzina bianca a gradoni con archi e ringhiere
+  rosse), `rustico` (telaio in cemento e mattoni), `scheletro` (solo pilastri e solai) e `villa` (tetto a
+  padiglione in cotto). Recinzioni, lotti incolti e piante si danno lungo la via (lato, distanza, tratto).
+  La via può avere marciapiede da un lato solo in cemento, pali della luce alti e sosta da un lato. Il report
+  della pipeline elenca cosa ha trovato.
+- ✅ Via Salvatore D'Anna (4 foto Street View).
+
 ---
 
 ## 10. Sviluppi futuri (non nell'MVP)

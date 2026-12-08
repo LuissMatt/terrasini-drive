@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { ATLAS } from "./facadeAtlas";
 import { NIGHT, NOISE_GLSL } from "./noise";
 import { color } from "./palette";
-import type { Building, Ring, Road, Vec2 } from "./types";
+import type { Building, Fence, Ring, Road, Vec2 } from "./types";
 
 /**
  * Edifici con facciate procedurali.
@@ -197,6 +197,281 @@ class FacadeBuilder {
   }
 }
 
+// ───────────────────────────── Stili ricostruiti dalle foto ─────────────────────────────
+// Tipi di superficie (aFac.w) usati qui, disegnati nello shader:
+// 3 loggia ad archi, 4 telaio in cemento con mattoni, 5 sbarre (ringhiere: il resto si scarta),
+// 6 pietra a blocchi, 7 lamiera ondulata.
+const K_LOGGIA = 3, K_BRICK = 4, K_BARS = 5, K_STONE = 6, K_SHEET = 7;
+const SETBACK = 1.5;
+const RED_RAIL = "#9a2f25";
+
+type FB = FacadeBuilder;
+const V3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+
+/** Parete verticale da p0 a p1 tra le quote ya e yb, rivolta verso n; u va da 0 a L lungo la parete. */
+function wallQuad(fb: FB, p0: Vec2, p1: Vec2, ya: number, yb: number, n: THREE.Vector3, k: THREE.Color, tag: [number, number], kind: number, seed: number, u0 = 0): void {
+  const L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+  fb.quad(V3(p0[0], ya, p0[1]), V3(p1[0], ya, p1[1]), V3(p1[0], yb, p1[1]), V3(p0[0], yb, p0[1]), n, [k, k, k, k], tag, [u0, u0 + L, u0 + L, u0], L, seed, kind);
+}
+
+/** Parallelepipedo verticale centrato in c, lati w (lungo dir) × d, tra ya e yb (con il coperchio). */
+function boxQuads(fb: FB, c: Vec2, dir: Vec2, w: number, d: number, ya: number, yb: number, k: THREE.Color, kind: number, seed: number): void {
+  const t: Vec2 = dir, n: Vec2 = [t[1], -t[0]];
+  const P = (a: number, b: number): Vec2 => [c[0] + t[0] * a * w / 2 + n[0] * b * d / 2, c[1] + t[1] * a * w / 2 + n[1] * b * d / 2];
+  const cs: Vec2[] = [P(-1, 1), P(1, 1), P(1, -1), P(-1, -1)];
+  const tag: [number, number] = [ya, yb];
+  for (let i = 0; i < 4; i++) {
+    const a = cs[i]!, b = cs[(i + 1) % 4]!;
+    const mx = (a[0] + b[0]) / 2 - c[0], mz = (a[1] + b[1]) / 2 - c[1], l = Math.hypot(mx, mz) || 1;
+    wallQuad(fb, a, b, ya, yb, V3(mx / l, 0, mz / l), k, tag, kind, seed);
+  }
+  fb.quad(V3(cs[0]![0], yb, cs[0]![1]), V3(cs[1]![0], yb, cs[1]![1]), V3(cs[2]![0], yb, cs[2]![1]), V3(cs[3]![0], yb, cs[3]![1]), UP, [k, k, k, k], tag, [0, 0, 0, 0], 1, seed, 1);
+}
+
+/** Muro spesso lungo una polilinea: due facce, coperchio e testate. */
+function thickWall(fb: FB, pts: Vec2[], th: number, h: number, ground: (x: number, z: number) => number, k: THREE.Color, kind: number, seed: number, capK = k): void {
+  let u = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1]!, b = pts[i]!;
+    const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
+    if (L < 0.05) continue;
+    const nx = dz / L * th / 2, nz = -dx / L * th / 2;
+    const ga = ground(a[0], a[1]), gb = ground(b[0], b[1]);
+    const g = Math.min(ga, gb) - 0.3, top = Math.max(ga, gb) + h;
+    const tag: [number, number] = [Math.min(ga, gb), top];
+    const n = V3(dz / L, 0, -dx / L), m = V3(-dz / L, 0, dx / L);
+    wallQuad(fb, [a[0] + nx, a[1] + nz], [b[0] + nx, b[1] + nz], g, top, n, k, tag, kind, seed, u);
+    wallQuad(fb, [b[0] - nx, b[1] - nz], [a[0] - nx, a[1] - nz], g, top, m, k, tag, kind, seed, u);
+    fb.quad(V3(a[0] + nx, top, a[1] + nz), V3(b[0] + nx, top, b[1] + nz), V3(b[0] - nx, top, b[1] - nz), V3(a[0] - nx, top, a[1] - nz), UP, [capK, capK, capK, capK], tag, [0, 0, 0, 0], 1, seed, 1);
+    if (i === 1) wallQuad(fb, [a[0] - nx, a[1] - nz], [a[0] + nx, a[1] + nz], g, top, V3(-dx / L, 0, -dz / L), k, tag, 1, seed);
+    if (i === pts.length - 1) wallQuad(fb, [b[0] + nx, b[1] + nz], [b[0] - nx, b[1] - nz], g, top, V3(dx / L, 0, dz / L), k, tag, 1, seed);
+    u += L;
+  }
+}
+
+/** Pannello sottile visibile dai due lati (ringhiere, lamiere) tra quota ya e ya + h sopra il terreno. */
+function panel(fb: FB, pts: Vec2[], ya: number, h: number, ground: (x: number, z: number) => number, k: THREE.Color, kind: number, seed: number): void {
+  let u = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1]!, b = pts[i]!;
+    const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
+    if (L < 0.05) continue;
+    const ga = ground(a[0], a[1]), gb = ground(b[0], b[1]);
+    const y0 = Math.max(ga, gb) + ya;
+    const tag: [number, number] = [y0, y0 + h];
+    wallQuad(fb, a, b, y0, y0 + h, V3(dz / L, 0, -dx / L), k, tag, kind, seed, u);
+    wallQuad(fb, b, a, y0, y0 + h, V3(-dz / L, 0, dx / L), k, tag, kind, seed, u);
+    u += L;
+  }
+}
+
+/** Punti ogni `step` m lungo una polilinea (estremi inclusi), con la direzione locale. */
+function alongLine(pts: Vec2[], step: number): { p: Vec2; d: Vec2 }[] {
+  const out: { p: Vec2; d: Vec2 }[] = [];
+  let carry = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1]!, b = pts[i]!;
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (L < 1e-6) continue;
+    const d: Vec2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+    for (let s = carry; s <= L; s += step) out.push({ p: [a[0] + d[0] * s, a[1] + d[1] * s], d });
+    carry = step - ((L - carry) % step);
+    if (i === pts.length - 1 && carry < step - 0.3) out.push({ p: b, d });
+  }
+  return out;
+}
+
+const FENCE_COLORS = {
+  white: new THREE.Color("#ece8de"),
+  cap: new THREE.Color("#d9d4c8"),
+  red: new THREE.Color(RED_RAIL),
+  stone: new THREE.Color("#cfb68e"),
+  oldStone: new THREE.Color("#b9ad94"),
+  iron: new THREE.Color("#222222"),
+  concrete: new THREE.Color("#b6b2a8"),
+  sheet: new THREE.Color("#8d9599"),
+  rust: new THREE.Color("#6b4a35"),
+};
+
+/** Recinzioni e muretti di confine. */
+function buildFences(fb: FB, fences: Fence[], ground: (x: number, z: number) => number): void {
+  const C = FENCE_COLORS;
+  fences.forEach((f, i) => {
+    const seed = (i * 37 + 11) % 1009;
+    const pts = f.points;
+    switch (f.kind) {
+      case "muro-ringhiera-rossa":
+        thickWall(fb, pts, 0.25, 0.95, ground, C.white, 1, seed, C.cap);
+        panel(fb, pts, 0.95, 1.05, ground, C.red, K_BARS, seed);
+        break;
+      case "cancello-rosso":
+        thickWall(fb, pts, 0.25, 0.12, ground, C.white, 1, seed);
+        panel(fb, pts, 0.12, 1.9, ground, C.red, K_SHEET, seed);
+        for (const p of [pts[0]!, pts[pts.length - 1]!]) {
+          const d = pts[1]![0] - pts[0]![0], e = pts[1]![1] - pts[0]![1], l = Math.hypot(d, e) || 1;
+          boxQuads(fb, p, [d / l, e / l], 0.4, 0.4, ground(p[0], p[1]) - 0.3, ground(p[0], p[1]) + 2.2, C.white, 1, seed);
+        }
+        break;
+      case "pietra-cancellata":
+        thickWall(fb, pts, 0.35, 0.85, ground, C.stone, K_STONE, seed, C.cap);
+        panel(fb, pts, 0.85, 1.0, ground, C.iron, K_BARS, seed + 1);
+        for (const { p, d } of alongLine(pts, 3.2)) boxQuads(fb, p, d, 0.5, 0.5, ground(p[0], p[1]) - 0.3, ground(p[0], p[1]) + 2.05, C.stone, K_STONE, seed);
+        break;
+      case "muro-pietra":
+        thickWall(fb, pts, 0.5, 1.25, ground, C.oldStone, K_STONE, seed + 2);
+        break;
+      case "muretto-cemento":
+        thickWall(fb, pts, 0.3, 0.75, ground, C.concrete, 1, seed);
+        break;
+      case "lamiera":
+        panel(fb, pts, -0.1, 2.1, ground, C.sheet, K_SHEET, seed);
+        for (const p of [pts[0]!, pts[pts.length - 1]!]) {
+          const d = pts[1]![0] - pts[0]![0], e = pts[1]![1] - pts[0]![1], l = Math.hypot(d, e) || 1;
+          boxQuads(fb, p, [d / l, e / l], 0.12, 0.12, ground(p[0], p[1]) - 0.3, ground(p[0], p[1]) + 2.2, C.iron, 1, seed);
+        }
+        break;
+      case "paletti":
+        for (const p of [pts[0]!, pts[pts.length - 1]!]) boxQuads(fb, p, [1, 0], 0.16, 0.16, ground(p[0], p[1]) - 0.3, ground(p[0], p[1]) + 1.9, C.rust, 1, seed);
+        break;
+    }
+  });
+}
+
+/**
+ * Palazzina a gradoni con logge ad arco (stile "loggia"): ogni piano arretra di SETBACK m sul lato
+ * che guarda verso `front`; davanti a ogni piano resta una terrazza con la ringhiera rossa.
+ */
+function buildLoggia(fb: FB, b: Building, g: number, y0: number, wall: THREE.Color, roofC: THREE.Color): void {
+  const f = b.front ?? [0, 0];
+  const ring = b.outline, N = ring.length;
+  const nF = Math.max(2, Math.round(b.height / FLOOR_H));
+  const top = g + nF * FLOOR_H;
+  const seed = Math.abs(b.id) % 1009;
+  const faces = ring.map((a, i) => {
+    const c = ring[(i + 1) % N]!, l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
+    return ((c[1] - a[1]) / l) * f[0] + (-(c[0] - a[0]) / l) * f[1] > 0.7;
+  });
+  const moves = ring.map((_, i) => faces[i] || faces[(i + N - 1) % N]);
+  const ringAt = (k: number): Ring => ring.map((p, i) => (moves[i] ? [p[0] - f[0] * SETBACK * k, p[1] - f[1] * SETBACK * k] : p));
+  const red = color(RED_RAIL);
+  const corn = wall.clone().lerp(WHITE, 0.3);
+  const shade = corn.clone().multiplyScalar(0.7);
+  const tag: [number, number] = [g, top];
+  for (let k = 0; k < nF; k++) {
+    const r = ringAt(Math.max(0, k));
+    const ya = k === 0 ? y0 : g + k * FLOOR_H, yb = g + (k + 1) * FLOOR_H;
+    for (let i = 0; i < N; i++) {
+      const a = r[i]!, c = r[(i + 1) % N]!;
+      const dx = c[0] - a[0], dz = c[1] - a[1], L = Math.hypot(dx, dz);
+      if (L < 1e-3) continue;
+      const n = V3(dz / L, 0, -dx / L);
+      const front = faces[i]!;
+      // facciata: base scura per l'occlusione al piede del muro del piano terra
+      if (k === 0) {
+        const aoTop = g + 1.4, dark = wall.clone().multiplyScalar(0.6);
+        fb.quad(V3(a[0], ya, a[1]), V3(c[0], ya, c[1]), V3(c[0], aoTop, c[1]), V3(a[0], aoTop, a[1]), n, [dark, dark, wall, wall], tag, [0, L, L, 0], L, seed, front ? K_LOGGIA : 1);
+        wallQuad(fb, a, c, aoTop, yb, n, wall, tag, front ? K_LOGGIA : 1, seed);
+      } else {
+        wallQuad(fb, a, c, ya, yb, n, wall, tag, front ? K_LOGGIA : 1, seed);
+      }
+      if (!front) continue;
+      // solaio in vista: fascia bianca che sporge sopra le aperture
+      const ox = n.x * 0.18, oz = n.z * 0.18;
+      const y1 = yb - 0.05, y2 = yb + 0.22;
+      fb.quad(V3(a[0], y1, a[1]), V3(a[0] + ox, y1, a[1] + oz), V3(c[0] + ox, y1, c[1] + oz), V3(c[0], y1, c[1]), DOWN, [shade, shade, shade, shade], tag, [0, 0, 0, 0], 1, seed, 1);
+      fb.quad(V3(a[0] + ox, y1, a[1] + oz), V3(c[0] + ox, y1, c[1] + oz), V3(c[0] + ox, y2, c[1] + oz), V3(a[0] + ox, y2, a[1] + oz), n, [corn, corn, corn, corn], tag, [0, 0, 0, 0], 1, seed, 1);
+      // ringhiera rossa sul bordo della terrazza (o del tetto) davanti al piano superiore
+      const railTag: [number, number] = [yb + 0.22, yb + 1.15];
+      const ra: Vec2 = [a[0] + n.x * 0.1, a[1] + n.z * 0.1], rc: Vec2 = [c[0] + n.x * 0.1, c[1] + n.z * 0.1];
+      wallQuad(fb, ra, rc, yb + 0.22, yb + 1.15, n, red, railTag, K_BARS, seed);
+      wallQuad(fb, rc, ra, yb + 0.22, yb + 1.15, n.clone().negate(), red, railTag, K_BARS, seed);
+    }
+    // terrazza / tetto del piano
+    fb.roof(r, undefined, yb, roofC, [g, top]);
+  }
+}
+
+/** Scheletro in cemento: pilastri lungo il contorno, solai a ogni piano, ferri che spuntano in cima. */
+function buildSkeleton(fb: FB, b: Building, g: number, y0: number, k: THREE.Color): void {
+  const nF = Math.max(1, Math.round(b.height / FLOOR_H));
+  const seed = Math.abs(b.id) % 1009;
+  const ring = b.outline;
+  const inset: Ring = ring.map((p) => {
+    const c = b.outline.reduce((s, q) => [s[0] + q[0] / ring.length, s[1] + q[1] / ring.length], [0, 0]);
+    const dx = c[0] - p[0], dz = c[1] - p[1], l = Math.hypot(dx, dz) || 1;
+    return [p[0] + (dx / l) * 0.2, p[1] + (dz / l) * 0.2];
+  });
+  const dark = k.clone().multiplyScalar(0.78);
+  for (const { p, d } of alongLine([...inset, inset[0]!], 4.2)) boxQuads(fb, p, d, 0.3, 0.3, y0, g + nF * FLOOR_H + 0.6, k, 1, seed);
+  for (let fl = 1; fl <= nF; fl++) {
+    const y = g + fl * FLOOR_H;
+    fb.roof(ring, undefined, y, k, [g, y]);
+    // intradosso del solaio (si vede dalla strada) e bordo
+    const flat: number[] = [];
+    for (const p of ring) flat.push(p[0], p[1]);
+    const idx = earcut(flat, undefined, 2);
+    for (let i = 0; i < idx.length; i += 3) {
+      const A = V3(flat[idx[i]! * 2]!, y - 0.25, flat[idx[i]! * 2 + 1]!);
+      const B = V3(flat[idx[i + 1]! * 2]!, y - 0.25, flat[idx[i + 1]! * 2 + 1]!);
+      const Cc = V3(flat[idx[i + 2]! * 2]!, y - 0.25, flat[idx[i + 2]! * 2 + 1]!);
+      fb.quad(A, B, Cc, Cc, DOWN, [dark, dark, dark, dark], [g, y], [0, 0, 0, 0], 1, seed, 1);
+    }
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i]!, c = ring[(i + 1) % ring.length]!;
+      const dx = c[0] - a[0], dz = c[1] - a[1], L = Math.hypot(dx, dz) || 1;
+      wallQuad(fb, a, c, y - 0.25, y, V3(dz / L, 0, -dx / L), k, [g, y], 1, seed);
+    }
+  }
+}
+
+/** Tetto a padiglione in tegole sul rettangolo orientato che contiene la sagoma, con gronda e sottogronda. */
+function buildHipRoof(fb: FB, b: Building, y: number, k: THREE.Color, wall: THREE.Color): void {
+  const ring = b.outline;
+  let best = 0, bl = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i]!, c = ring[(i + 1) % ring.length]!;
+    const l = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    if (l > bl) { bl = l; best = i; }
+  }
+  const a0 = ring[best]!, a1 = ring[(best + 1) % ring.length]!;
+  let t: Vec2 = [(a1[0] - a0[0]) / bl, (a1[1] - a0[1]) / bl];
+  let n: Vec2 = [-t[1], t[0]];
+  let s0 = Infinity, s1 = -Infinity, d0 = Infinity, d1 = -Infinity;
+  for (const p of ring) {
+    const s = p[0] * t[0] + p[1] * t[1], d = p[0] * n[0] + p[1] * n[1];
+    s0 = Math.min(s0, s); s1 = Math.max(s1, s); d0 = Math.min(d0, d); d1 = Math.max(d1, d);
+  }
+  const OV = 0.45;
+  s0 -= OV; s1 += OV; d0 -= OV; d1 += OV;
+  if (s1 - s0 < d1 - d0) { [t, n] = [n, t]; [s0, s1, d0, d1] = [d0, d1, s0, s1]; }
+  const P = (s: number, d: number, h: number) => V3(t[0] * s + n[0] * d, h, t[1] * s + n[1] * d);
+  const B = (d1 - d0) / 2, sm = (s0 + s1) / 2, dm = (d0 + d1) / 2;
+  const H = B * 0.5;
+  const ye = y - 0.15;
+  const c00 = P(s0, d0, ye), c10 = P(s1, d0, ye), c11 = P(s1, d1, ye), c01 = P(s0, d1, ye);
+  const r0 = P(Math.min(sm, s0 + B), dm, ye + H), r1 = P(Math.max(sm, s1 - B), dm, ye + H);
+  const tag: [number, number] = [y, y + H];
+  const seed = Math.abs(b.id) % 1009;
+  const face = (A: THREE.Vector3, Bv: THREE.Vector3, Cv: THREE.Vector3, D: THREE.Vector3) => {
+    const nn = new THREE.Vector3().subVectors(Bv, A).cross(new THREE.Vector3().subVectors(Cv, A)).normalize();
+    if (nn.y < 0) nn.negate();
+    fb.quad(A, Bv, Cv, D, nn, [k, k, k, k], tag, [0, 0, 0, 0], 1, seed, 1);
+  };
+  face(c00, c10, r1, r0);
+  face(c11, c01, r0, r1);
+  face(c10, c11, r1, r1);
+  face(c01, c00, r0, r0);
+  const soffit = wall.clone().multiplyScalar(0.8);
+  fb.quad(c00, c10, c11, c01, DOWN, [soffit, soffit, soffit, soffit], tag, [0, 0, 0, 0], 1, seed, 1);
+  // bordo della gronda
+  const e = 0.15;
+  for (const [A, Bv] of [[c00, c10], [c10, c11], [c11, c01], [c01, c00]] as const) {
+    const ctr = P(sm, dm, ye);
+    const mx = (A.x + Bv.x) / 2 - ctr.x, mz = (A.z + Bv.z) / 2 - ctr.z, l = Math.hypot(mx, mz) || 1;
+    fb.quad(A.clone(), Bv.clone(), V3(Bv.x, Bv.y + e, Bv.z), V3(A.x, A.y + e, A.z), V3(mx / l, 0, mz / l), [k, k, k, k], tag, [0, 0, 0, 0], 1, seed, 1);
+  }
+}
+
 /** Numero pseudo-casuale deterministico da un intero. */
 function rnd(seed: number): () => number {
   let s = (seed % 2147483646) + 1;
@@ -216,6 +491,7 @@ export type Wire = [number, number, number, number, number, number];
 /** Tutti gli edifici di un chunk uniti in una sola geometria (una draw call), più i punti dei balconi. */
 export function buildBuildingsGeometry(
   buildings: Building[], ground: (x: number, z: number) => number = () => 0, wires: Wire[] = [], roads: Road[] = [],
+  fences: Fence[] = [],
 ): BuildingsResult | null {
   const mains = roads.filter(isMainStreet);
   const onMain = (p: Vec2): boolean => mains.some((r) => {
@@ -227,8 +503,9 @@ export function buildBuildingsGeometry(
     }
     return false;
   });
-  if (!buildings.length) return null;
+  if (!buildings.length && !fences.length) return null;
   const fb = new FacadeBuilder();
+  buildFences(fb, fences, ground);
   const balconies: BalconySpot[] = [];
   const pots: BalconySpot[] = [];
   const tmp = new THREE.Color();
@@ -240,10 +517,14 @@ export function buildBuildingsGeometry(
     const roofC = color(b.roof);
     const [lo, hi] = groundRange(b, ground);
     const g = hi, y0 = lo - 0.4;
+    if (b.style === "loggia") { buildLoggia(fb, b, g, y0, base, roofC); continue; }
+    if (b.style === "scheletro") { buildSkeleton(fb, b, g, y0, base); continue; }
+    const rustico = b.style === "rustico";
+    if (b.style === "villa") buildHipRoof(fb, b, g + b.height, color(b.roof), base);
     const big = b.height >= 5;
     // altezza base: sui blocchi alti un piano in meno, che le singole case riguadagnano (0–2 piani)
     const Hb = b.height >= 9 && !b.part ? b.height - FLOOR_H : b.height;
-    const tiled = roofC.r > roofC.g * 1.4; // tetto a tegole: niente parapetto
+    const tiled = roofC.r > roofC.g * 1.4 || b.style === "villa"; // tetto a tegole: niente parapetto
     const parapet = big && !tiled;
     const houseW = 6 + R() * 6;
     const rings = [b.outline, ...(b.holes ?? [])];
@@ -294,7 +575,7 @@ export function buildBuildingsGeometry(
           const dark = tmp.copy(wall).multiplyScalar(0.55).clone();
           const aoTop = Math.min(top - 0.5, (lo + hi) / 2 + 1.6);
           // tipo: 0 facciata, 2 facciata su via principale (negozi al piano terra), 1 liscia
-          const kind = !big ? 1 : !courtyard && onMain([(p0[0] + p1[0]) / 2 + n.x * 2, (p0[1] + p1[1]) / 2 + n.z * 2]) ? 2 : 0;
+          const kind = !big ? 1 : rustico ? K_BRICK : !courtyard && onMain([(p0[0] + p1[0]) / 2 + n.x * 2, (p0[1] + p1[1]) / 2 + n.z * 2]) ? 2 : 0;
           // muro: banda di occlusione alla base, poi pieno fino al parapetto
           const A0 = V(p0[0], y0, p0[1]), B0 = V(p1[0], y0, p1[1]);
           const Am = V(p0[0], aoTop, p0[1]), Bm = V(p1[0], aoTop, p1[1]);
@@ -320,7 +601,7 @@ export function buildBuildingsGeometry(
             const cap = tmp.copy(wall).lerp(WHITE, 0.35).clone();
             plain(V(p0[0], wallTop, p0[1]), V(p0[0] + ix, wallTop, p0[1] + iz), V(p1[0] + ix, wallTop, p1[1] + iz), V(p1[0], wallTop, p1[1]), UP, cap);
           }
-          if (big && !courtyard) {
+          if (big && !courtyard && !rustico) {
             // cornicione sotto il tetto (e su alcune case una fascia marcapiano sopra il piano terra)
             const corn = tmp.copy(wall).lerp(WHITE, 0.4).clone();
             const shade = tmp.copy(corn).multiplyScalar(0.7).clone();
@@ -337,7 +618,7 @@ export function buildBuildingsGeometry(
             if (ihash(seed, 7, 4) < 0.3 && top - g > 6) band(g + FLOOR_H + 0.25, g + FLOOR_H + 0.45, 0.08);
           }
           // balconi
-          if (kind !== 1 && !courtyard && L >= 3) {
+          if ((kind === 0 || kind === 2) && !courtyard && L >= 3) {
             const { n: ncol, w: cw } = facadeColumns(L);
             for (let col = 0; col < ncol; col++) {
               for (let fl = 1; floorFits(fl, top - g); fl++) {
@@ -443,7 +724,102 @@ float slats(float y, float period, float wy) {
     c *= 0.93 + 0.12 * grain;
     c *= 0.93 + 0.12 * fbm2(p * 0.3);
     float kind = vFac.w;
-    if (kind != 1.0 && y > -0.5 && top > 2.5 && dist < ${D1}) {
+    if (kind > 2.5) {
+      // stili ricostruiti dalle foto
+      float u = vFac.x, L = vFac.y, seed = vFac.z;
+      float wu = fwidth(u) * 0.8 + 0.001, wy = fwidth(y) * 0.8 + 0.001;
+      float near1 = 1.0 - smoothstep(${D0}, ${D1}, dist);
+      if (kind < 3.5) {
+        // loggia: piano terra con finestre e tapparelle, ai piani logge ad arco con ringhiera rossa
+        float ncol = max(1.0, floor(L / 3.2));
+        float cw = L / ncol;
+        float col = clamp(floor(u / cw), 0.0, ncol - 1.0);
+        float cx = u - (col + 0.5) * cw;
+        float fl = floor(y / ${F});
+        float fy = y - fl * ${F};
+        if (fl < 0.5) {
+          float door = step(ih(seed, col, 3.0), 0.3);
+          float y0 = door > 0.5 ? 0.02 : 0.95;
+          float m = rect(cx, min(0.75, cw * 0.28), fy, y0, 2.3, wu, wy);
+          float sh = 2.3 - (0.25 + 0.6 * ih(seed, col, 4.0)) * (2.3 - y0);
+          vec3 glass = srgb(vec3(0.15, 0.16, 0.17));
+          vec3 roll = srgb(vec3(0.80, 0.79, 0.76)) * slats(fy, 0.07, wy);
+          c = mix(c, fy > sh ? roll : glass, m * near1);
+        } else if (fl * ${F} + 2.6 < top + 0.1) {
+          float hx = cw * 0.5 - 0.3;
+          float spring = 2.62 - hx;
+          float inRect = band(-hx, hx, cx, wu) * band(0.02, spring, fy, wy);
+          float inArc = (1.0 - smoothstep(hx - wu, hx + wu, length(vec2(cx, fy - spring)))) * step(spring, fy);
+          float open = max(inRect, inArc);
+          // dentro la loggia: muro in ombra, più scuro sotto il soffitto, una porta-finestra
+          vec3 inside = c * (0.36 + 0.2 * smoothstep(2.6, 0.3, fy));
+          inside = mix(inside, srgb(vec3(0.10, 0.11, 0.12)), rect(cx - cw * 0.15, 0.5, fy, 0.02, 2.15, wu, wy) * 0.9);
+          // condizionatore in qualche loggia
+          inside = mix(inside, srgb(vec3(0.85, 0.85, 0.82)), rect(cx + cw * 0.25, 0.4, fy, 1.6, 2.15, wu, wy) * step(ih(seed, col, fl + 30.0), 0.35));
+          // ringhiera rossa dentro l'arco
+          float bx = abs(fract(cx / 0.13) - 0.5) * 0.13;
+          float rail = max(band(0.92, 1.0, fy, wy), band(0.02, 0.95, fy, wy) * step(bx, max(0.012, wu * 0.6)));
+          inside = mix(inside, srgb(vec3(0.55, 0.15, 0.11)), clamp(rail, 0.0, 1.0));
+          // tenda da sole a strisce in alcune logge
+          float awn = step(ih(seed, col, fl + 40.0), 0.22) * band(spring - 0.2, 2.62, fy, wy);
+          inside = mix(inside, srgb(vec3(0.86, 0.84, 0.78)), awn);
+          c = mix(c, inside, open * mix(0.75, 1.0, near1));
+        }
+      } else if (kind < 4.5) {
+        // casa non finita: telaio in cemento (pilastri e travi) e tamponature in mattoni forati
+        float ncol = max(1.0, floor(L / 3.8));
+        float cw = L / ncol;
+        float col = clamp(floor(u / cw), 0.0, ncol - 1.0);
+        float cx = u - (col + 0.5) * cw;
+        float fl = floor(y / ${F});
+        float fy = y - fl * ${F};
+        float edge = min(u, L - u);
+        float frame = max(1.0 - band(0.16, cw - 0.16, mod(u, cw), wu), band(${F} - 0.3, ${F} + 0.1, fy, wy));
+        frame = max(frame, 1.0 - smoothstep(0.18, 0.18 + wu, edge));
+        frame = max(frame, step(top - 0.15, y));
+        vec2 bq = vec2(u / 0.5 + step(1.0, mod(floor(y / 0.25), 2.0)) * 0.5, y / 0.25);
+        vec2 bf = fract(bq), bw = fwidth(bq) + 0.001;
+        float mortar = 1.0 - smoothstep(0.0, 0.08 + bw.x, bf.x) * smoothstep(0.0, 0.1 + bw.y, bf.y);
+        mortar *= 1.0 - smoothstep(0.15, 0.5, max(bw.x, bw.y));
+        vec3 brick = c * (0.86 + 0.24 * n_hash(floor(bq)));
+        brick = mix(brick, srgb(vec3(0.72, 0.68, 0.62)), mortar * 0.7);
+        vec3 concrete = srgb(vec3(0.70, 0.67, 0.61)) * (0.85 + 0.2 * grain);
+        c = mix(brick, concrete, clamp(frame, 0.0, 1.0));
+        // vani di porte e finestre senza infissi
+        float isDoor = step(fl, 0.5) * step(ih(seed, col, 5.0), 0.35);
+        float hole = isDoor > 0.5 ? rect(cx, 0.6, fy, 0.0, 2.3, wu, wy) : rect(cx, 0.6, fy, 0.95, 2.3, wu, wy);
+        hole *= (1.0 - frame) * step(ih(seed, col, fl + 7.0), 0.85) * step(y, top - 0.6);
+        c = mix(c, srgb(vec3(0.09, 0.08, 0.08)), hole * near1);
+      } else if (kind < 5.5) {
+        // sbarre di ringhiere e cancellate: corrimano, traversa bassa, sbarre e montanti
+        float fy = y / max(top, 0.01);
+        float bx = abs(fract(u / 0.12) - 0.5) * 0.12;
+        float px = abs(fract(u / 2.4) - 0.5) * 2.4;
+        float bwid = max(0.011, wu * 0.6);
+        float metal = max(step(0.93, fy), step(fy, 0.05));
+        metal = max(metal, step(bx, bwid));
+        metal = max(metal, step(px, max(0.035, wu * 0.6)));
+        if (metal < 0.5) discard;
+        c = diffuseColor.rgb * (0.9 + 0.15 * grain);
+      } else if (kind < 6.5) {
+        // pietra a blocchi irregolari (tufo, calcarenite) con giunti
+        float row = floor(y / 0.32);
+        float off = n_hash(vec2(row, seed)) * 0.7;
+        float bl = 0.45 + 0.25 * n_hash(vec2(row, 3.0));
+        vec2 q = vec2((u + off) / bl, y / 0.32);
+        vec2 qf = fract(q), qw = fwidth(q) + 0.001;
+        float joint = 1.0 - smoothstep(0.0, 0.06 + qw.x, qf.x) * smoothstep(0.0, 0.09 + qw.y, qf.y);
+        joint *= 1.0 - smoothstep(0.2, 0.5, max(qw.x, qw.y));
+        vec3 st = c * (0.82 + 0.3 * n_hash(floor(q) + seed)) * (0.9 + 0.15 * vnoise(p * 3.0));
+        c = mix(st, st * 0.62, joint);
+      } else {
+        // lamiera ondulata o grecata: costole verticali
+        float r = 0.5 + 0.5 * sin(u * 6.2831 / 0.15);
+        float far = smoothstep(0.03, 0.08, wu);
+        c *= mix(0.78 + 0.3 * r, 0.93, far);
+        c *= 0.9 + 0.15 * fbm2(vec2(u * 0.5, y * 3.0));
+      }
+    } else if (kind != 1.0 && y > -0.5 && top > 2.5 && dist < ${D1}) {
       // campate dall'atlas: una per colonna e per piano, larga ${ATLAS.bayWidth} m, centrata nella colonna
       float fade = 1.0 - smoothstep(${D0}, ${D1}, dist);
       float u = vFac.x, L = vFac.y, seed = vFac.z;
@@ -476,6 +852,7 @@ float slats(float y, float period, float wy) {
     }
     // sporco in basso: umidità e schizzi
     float dirt = (1.0 - smoothstep(0.0, 1.6 + 1.2 * fbm2(p * 0.6), y)) * (0.35 + 0.25 * vnoise(p * 2.0));
+    if (kind > 4.5 && kind < 5.5 || kind > 6.5) dirt *= 0.3;
     c = mix(c, c * vec3(0.62, 0.58, 0.52), clamp(dirt, 0.0, 1.0) * step(-0.5, y));
     diffuseColor.rgb = c;
   } else if (n.y > 0.5) {

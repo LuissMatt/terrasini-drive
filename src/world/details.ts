@@ -326,3 +326,23 @@ export function palmGeometry(): THREE.BufferGeometry {
   }
   return b.build();
 }
+
+/** Palo della luce alto (~9 m) in acciaio zincato, braccio verso +z con la lampada a piatto. */
+export function poleGeometry(): THREE.BufferGeometry {
+  return new PartsBuilder()
+    .cyl(0.13, 0.16, 0.8, 8, 0, 0.4, 0, "#8e9294")
+    .cyl(0.06, 0.11, 8.6, 7, 0, 4.7, 0, "#a6aaab")
+    .add(new THREE.CylinderGeometry(0.045, 0.05, 1.5, 6), 0, 8.95, 0.7, "#a6aaab", Math.PI / 2 - 0.12)
+    .box(0.32, 0.1, 0.62, 0, 9.0, 1.5, "#8a8e90")
+    .box(0.26, 0.03, 0.52, 0, 8.94, 1.5, "#f6e7b4")
+    .build();
+}
+
+/** Cespuglio mediterraneo (lentisco, oleandro): due o tre masse basse di fogliame. */
+export function bushGeometry(): THREE.BufferGeometry {
+  return new PartsBuilder()
+    .place(new THREE.IcosahedronGeometry(0.95, 0), M().makeScale(1.2, 0.8, 1).setPosition(0, 0.7, 0), "#56713a")
+    .place(new THREE.IcosahedronGeometry(0.7, 0), M().makeScale(1, 0.85, 1.1).setPosition(0.8, 0.55, 0.3), "#647f40")
+    .place(new THREE.IcosahedronGeometry(0.6, 0), M().makeScale(1, 0.9, 1).setPosition(-0.6, 0.5, -0.5), "#4b6633")
+    .build();
+}

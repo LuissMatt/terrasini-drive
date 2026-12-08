@@ -7,6 +7,7 @@ const ctx = canvas.getContext("2d")!;
 const stats = document.getElementById("stats")!;
 
 const AREA_COLORS: Record<AreaKind, string> = {
+  scrub: "#a3a064",
   beach: "#f1dca0", park: "#b9d98f", grass: "#c8e0a0", residential: "#ebe3d6", farmland: "#e4e6b8",
   harbour: "#d9d4e6", square: "#e8ddc8", cemetery: "#c7d4bb", island: "#e6dcc4", water: "#7fd0d8",
   pier: "#bdb6aa", other: "#e2dccf",
@@ -15,7 +16,7 @@ const ROAD_COLORS: Partial<Record<RoadKind, string>> = {
   primary: "#f2b66d", secondary: "#f5cf7d", tertiary: "#fbe7a2", pedestrian: "#e0d6c8",
   footway: "#c98a7a", track: "#b99a6a",
 };
-const AREA_ORDER: AreaKind[] = ["residential", "farmland", "grass", "other", "cemetery", "park", "harbour", "beach", "square", "water", "island", "pier"];
+const AREA_ORDER: AreaKind[] = ["residential", "farmland", "scrub", "grass", "other", "cemetery", "park", "harbour", "beach", "square", "water", "island", "pier"];
 
 const layers: Record<string, boolean> = {};
 document.querySelectorAll<HTMLInputElement>("input[data-layer]").forEach((el) => {

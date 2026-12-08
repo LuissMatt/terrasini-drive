@@ -17,6 +17,8 @@ export const SURF = {
   sidewalk: 4,
   kerb: 5,
   asphaltLine: 6,
+  /** Marciapiede in lastre di cemento (periferia, vie ricostruite dalle foto). */
+  concrete: 7,
 } as const;
 
 /** Centro storico: entro questo raggio da Piazza Duomo (origine) le vie strette sono in basolato. */
@@ -74,10 +76,16 @@ export function roadSurface(r: Road): number {
 
 /** Larghezza del marciapiede (0 = niente): solo strade asfaltate in zona abitata. */
 export function sidewalkWidth(r: Road, surf: number): number {
+  if (r.look?.sidewalks) return r.look.sidewalks.length ? r.look.sidewalkWidth ?? 1.2 : 0;
   if (surf !== SURF.asphalt && surf !== SURF.asphaltLine) return 0;
   if (r.kind === "secondary" || r.kind === "primary" || r.kind === "tertiary") return 1.6;
   if (r.kind === "residential" || r.kind === "unclassified") return 1.2;
   return 0;
+}
+
+/** Lati con marciapiede (+1 / -1 come offsetLine) e se vanno messi anche lontano dalle case. */
+export function sidewalkSides(r: Road): { sides: number[]; always: boolean } {
+  return r.look?.sidewalks ? { sides: r.look.sidewalks, always: true } : { sides: [1, -1], always: false };
 }
 
 /** Punti dei muri degli edifici su una griglia (per sapere se una strada è in zona abitata). */
@@ -212,15 +220,17 @@ export function buildRoadsGeometry(
       }
       return false;
     };
-    for (const side of [1, -1]) {
+    const { sides, always } = sidewalkSides(r);
+    const swCode = r.look?.concrete ? SURF.concrete : SURF.sidewalk;
+    for (const side of sides) {
       const inner = offsetLine(pts, side * hw), outer = offsetLine(pts, side * (hw + sw));
       for (let i = 1; i < pts.length; i++) {
         const mid: Vec2 = [(outer[i - 1]![0] + outer[i]![0]) / 2, (outer[i - 1]![1] + outer[i]![1]) / 2];
-        if (!near.any(mid, 16)) continue;
+        if (!always && !near.any(mid, 16)) continue;
         if (blocked(outer[i - 1]!) || blocked(outer[i]!) || blocked(inner[i - 1]!) || blocked(inner[i]!)) continue;
         const top = y + KERB_H;
         const i0 = V(inner[i - 1]!, top), i1 = V(inner[i]!, top), o0 = V(outer[i - 1]!, top), o1 = V(outer[i]!, top);
-        const A = (u: number, k: number) => [u, s[k]!, SURF.sidewalk, sw];
+        const A = (u: number, k: number) => [u, s[k]!, swCode, sw];
         mb.tri(i0, i1, o1, [A(0, i - 1), A(0, i), A(sw, i)]);
         mb.tri(i0, o1, o0, [A(0, i - 1), A(sw, i), A(sw, i - 1)]);
         // cordolo: faccia verticale verso la carreggiata
@@ -275,7 +285,7 @@ float stones(vec2 p, vec2 size, out vec2 id) {
   float blotch = fbm2(vWP * 0.12);
   vec3 c;
   vec2 id;
-  if (code < 0.5 || code > 5.5) {
+  if (code < 0.5 || (code > 5.5 && code < 6.5)) {
     // asfalto scuro: grana, chiazze, bordi polverosi, rattoppi, macchie d'olio, solchi delle ruote
     float wu = fwidth(u) * 0.8 + 0.001, wv = fwidth(v) * 0.8 + 0.001;
     float far = smoothstep(0.08, 0.3, max(wu, wv));
@@ -340,6 +350,14 @@ float stones(vec2 p, vec2 size, out vec2 id) {
     c = mix(srgb(vec3(0.48, 0.46, 0.42)), tile, st);
     float wu = fwidth(u) * 0.8 + 0.001;
     c = mix(srgb(vec3(0.85, 0.83, 0.78)) * (0.92 + 0.1 * grain), c, smoothstep(0.22 - wu, 0.22 + wu, u));
+  } else if (code > 6.5) {
+    // marciapiede in lastre di cemento: lastre grandi, giunti con erbacce, macchie; cordolo in pietra chiara
+    float st = stones(vec2(v, u), vec2(1.2, 1.5), id);
+    vec3 slab = srgb(vec3(0.74, 0.72, 0.68)) * (0.9 + 0.1 * n_hash(id)) * (0.92 + 0.12 * grain) * (0.88 + 0.18 * blotch);
+    vec3 joint = mix(srgb(vec3(0.45, 0.43, 0.38)), srgb(vec3(0.42, 0.47, 0.28)), step(0.6, vnoise(vWP * 1.3)));
+    c = mix(joint, slab, st);
+    float wu = fwidth(u) * 0.8 + 0.001;
+    c = mix(srgb(vec3(0.84, 0.82, 0.77)) * (0.9 + 0.12 * grain), c, smoothstep(0.25 - wu, 0.25 + wu, u));
   } else {
     // faccia del cordolo
     c = srgb(vec3(0.80, 0.78, 0.73)) * (0.88 + 0.15 * grain);

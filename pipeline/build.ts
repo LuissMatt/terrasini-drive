@@ -10,8 +10,10 @@ import { gzipSync } from "node:zlib";
 import { featureCollection, intersect, simplify, polygon as turfPolygon } from "@turf/turf";
 import { CITY } from "../config/city.ts";
 import { CURATED_POIS } from "../config/pois.ts";
+import { SCENES } from "../config/scenes.ts";
+import { densify, offsetLine } from "../src/world/roads.ts";
 import type { Place,
-  Area, AreaKind, Building, BuildingKind, ChunkData, ChunkRef, CityData, GraphEdge, GraphNode,
+  Area, AreaKind, Building, BuildingKind, ChunkData, ChunkRef, CityData, Fence, GraphEdge, GraphNode,
   Line, Poi, Ring, Road, RoadKind, Vec2,
   Tree,
 } from "../src/world/types.ts";
@@ -733,6 +735,70 @@ const splitStats = { blocks: 0, houses: 0, terrace: 0, skippedSingles: 0, skippe
   buildings.push(...out);
 }
 
+// ───────────────────────────── Scene ricostruite a mano ─────────────────────────────
+// config/scenes.ts: vie ricostruite dalle foto. Stile e altezza degli edifici, aspetto della strada,
+// recinzioni, lotti incolti e piante. Gli edifici si trovano con un punto dentro la sagoma.
+const sceneFences: Fence[] = [];
+const scenePlants: Tree[] = [];
+const sceneLog: string[] = [];
+for (const sc of SCENES) {
+  const matches = roads.filter((r) => r.name === sc.road && r.drivable);
+  if (matches.length !== 1) { sceneLog.push(`⚠ ${sc.id}: ${matches.length} vie "${sc.road}" (ne serve una)`); continue; }
+  const road = matches[0]!;
+  road.look = sc.look;
+  const pts = road.points;
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1]! + Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]));
+  const total = cum[cum.length - 1]!;
+  /** Punto alla progressiva s (prima dell'inizio e dopo la fine si prolunga in linea retta). */
+  const at = (s: number): Vec2 => {
+    let i = 1;
+    while (i < pts.length - 1 && cum[i]! < s) i++;
+    const a = pts[i - 1]!, b = pts[i]!;
+    const t = (s - cum[i - 1]!) / Math.max(1e-6, cum[i]! - cum[i - 1]!);
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  };
+  const sub = (from: number, to: number): Vec2[] => {
+    const out: Vec2[] = [at(from)];
+    for (let i = 0; i < pts.length; i++) if (cum[i]! > from + 0.3 && cum[i]! < to - 0.3) out.push(pts[i]!);
+    out.push(at(to));
+    return out;
+  };
+  const parallel = (from: number, to: number, side: number, offset: number): Vec2[] =>
+    offsetLine(sub(from, to), side * offset).map(roundPt);
+
+  if (sc.trackAfterEnd) {
+    roads.push({ id: -road.id, kind: "track", width: 3.2, drivable: false, points: [pts[pts.length - 1]!, roundPt(at(total + sc.trackAfterEnd))] });
+  }
+  let hit = 0;
+  const missing: string[] = [];
+  for (const sb of sc.buildings) {
+    for (const p of sb.at) {
+      const b = buildings.filter((x) => pointInRing(p, x.outline)).sort((x, y) => Math.abs(signedArea(x.outline)) - Math.abs(signedArea(y.outline)))[0];
+      if (!b) { missing.push(`[${p.join(", ")}]`); continue; }
+      hit++;
+      if (sb.style) b.style = sb.style;
+      if (sb.height) b.height = sb.height;
+      if (sb.color) b.color = sb.color;
+      if (sb.roof) b.roof = sb.roof;
+      if (sb.front) b.front = sb.front;
+      b.part = 1; // niente piani in più né colori diversi per tratto: l'edificio è già quello delle foto
+    }
+  }
+  // recinzioni infittite ogni ~3 m: seguono il terreno tratto per tratto
+  for (const f of sc.fences) sceneFences.push({ kind: f.kind, points: densify(parallel(f.from, f.to, f.side, f.offset), 3).map(roundPt) });
+  for (const a of sc.areas) {
+    const inner = parallel(a.from, a.to, a.side, a.offset), outer = parallel(a.from, a.to, a.side, a.offset + a.depth);
+    areas.push({ id: -road.id, kind: a.kind, outline: orient([...inner, ...outer.reverse()], true) });
+  }
+  for (const pl of sc.plants) {
+    const p = parallel(pl.at - 0.5, pl.at + 0.5, pl.side, pl.offset);
+    scenePlants.push({ p: roundPt([(p[0]![0] + p[1]![0]) / 2, (p[0]![1] + p[1]![1]) / 2]), kind: pl.kind, osm: false });
+  }
+  sceneLog.push(`${sc.id}: ${sc.road} ${total.toFixed(0)} m, edifici ${hit}/${sc.buildings.reduce((n, b) => n + b.at.length, 0)}, recinzioni ${sc.fences.length}, lotti ${sc.areas.length}, piante ${sc.plants.length}`);
+  for (const m of missing) sceneLog.push(`  ⚠ ${sc.id}: nessun edificio in ${m}`);
+}
+
 // ───────────────────────────── POI ─────────────────────────────
 const slugify = (s: string): string =>
   s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -805,6 +871,11 @@ const getChunk = (cx: number, cz: number): ChunkData => {
 for (const b of buildings) {
   const [cx, cz] = cellOf(centroid(b.outline));
   getChunk(cx, cz).buildings.push(b);
+}
+for (const f of sceneFences) {
+  const m = f.points[Math.floor(f.points.length / 2)]!;
+  const c = getChunk(...cellOf(m));
+  (c.fences ??= []).push(f);
 }
 for (const r of roads) {
   // spezza la polilinea in tratti di segmenti consecutivi nella stessa cella
@@ -1200,6 +1271,21 @@ const trees: Tree[] = [];
       }
     }
   }
+  // piante delle scene, e cespugli (qualche albero) sparsi negli incolti
+  for (const t of scenePlants) if (!inBuilding(t.p)) trees.push(t);
+  for (const a of areas) {
+    if (a.kind !== "scrub") continue;
+    const xs = a.outline.map((q) => q[0]), zs = a.outline.map((q) => q[1]);
+    for (let x = Math.min(...xs); x < Math.max(...xs); x += 4) {
+      for (let z = Math.min(...zs); z < Math.max(...zs); z += 4) {
+        const seed = Math.abs(a.id % 100000) + Math.round(x * 7 + z * 13);
+        if (rand01(seed, 11) > 0.16) continue;
+        const p = roundPt([x + (rand01(seed, 12) - 0.5) * 3, z + (rand01(seed, 13) - 0.5) * 3]);
+        if (!pointInRing(p, a.outline) || !ok(p, 1.6)) continue;
+        trees.push({ p, kind: rand01(seed, 14) < 0.12 ? "tree" : "bush", osm: false });
+      }
+    }
+  }
   for (const a of areas) {
     const decor = a.kind === "park" ? { step: 9, kind: "tree" as const, p: 0.75 } : a.kind === "grass" ? { step: 14, kind: "tree" as const, p: 0.4 }
       : a.kind === "square" ? { step: 13, kind: "palm" as const, p: 0.55 } : null;
@@ -1333,6 +1419,8 @@ const todo = pois.filter((p) => p.curated && !p.description).map((p) => p.id);
 if (todo.length) console.log(`  TODO descrizioni mancanti: ${todo.join(", ")}`);
 if (!spawnOk) console.log(`  ⚠ spawn "${CITY.spawn}" non è un POI valido`);
 console.log(terrainStats + terrainStats2);
+console.log(`Scene ricostruite: ${SCENES.length}`);
+for (const l of sceneLog) console.log(`  ${l}`);
 console.log(`Alberi: ${trees.length} (da OSM ${trees.filter((t) => t.osm).length}; decorativi: ${count(trees.filter((t) => !t.osm).map((t) => t.kind))})`);
 console.log(`Chunk: ${chunkRefs.length} celle da ${CS} m; skyline ${(skyGz / 1024).toFixed(0)} KB gz`);
 console.log(`File: city.json ${(cityGz / 1024).toFixed(0)} KB gz · totale ${(totalRaw / 1e6).toFixed(2)} MB (${(totalGz / 1e6).toFixed(2)} MB gzip, limite 5 MB)`);

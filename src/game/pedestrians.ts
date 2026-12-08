@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { densify, NearIndex, offsetLine, KERB_H, roadSurface, roadY, sidewalkWidth } from "../world/roads";
+import { densify, NearIndex, offsetLine, KERB_H, roadSurface, roadY, sidewalkSides, sidewalkWidth } from "../world/roads";
 import type { Building, Road, Vec2 } from "../world/types";
 
 /**
@@ -105,11 +105,12 @@ export function pedestrianPaths(roads: Road[], buildings: Building[], ground: (x
       continue;
     }
     // tratti di marciapiede vicino alle case, lato per lato (dove manca, il percorso si spezza)
-    for (const side of [1, -1]) {
+    const { sides, always } = sidewalkSides(r);
+    for (const side of sides) {
       const line = offsetLine(pts, side * (r.width / 2 + sw * 0.72));
       let run: Vec2[] = [];
       for (const p of line) {
-        if (near.any(p, 9)) run.push(p);
+        if (always || near.any(p, 9)) run.push(p);
         else { add(run, roadY(r) + KERB_H); run = []; }
       }
       add(run, roadY(r) + KERB_H);
