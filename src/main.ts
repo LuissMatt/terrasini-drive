@@ -318,7 +318,10 @@ if (uNight > 0.01 && distance(vColor.rgb, vec3(${bulb.r.toFixed(4)}, ${bulb.g.to
 
   const hud = new Hud();
   const touchMode = isMobile || params.has("touch");
-  const minimap = new Minimap(mapImage, touchMode ? 130 : 170);
+  // sui telefoni in orizzontale lo schermo è basso: la minimappa sta in ~un quarto dell'altezza
+  const mapSize = touchMode ? Math.round(Math.max(88, Math.min(130, Math.min(innerWidth, innerHeight) * 0.26))) : 170;
+  const minimap = new Minimap(mapImage, mapSize);
+  hud.root.style.setProperty("--map-size", `${mapSize}px`);
   hud.root.appendChild(minimap.el);
   const bigMap = new BigMap(mapImage, city);
   hud.root.appendChild(bigMap.el);

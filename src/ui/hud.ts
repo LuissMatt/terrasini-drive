@@ -32,13 +32,13 @@ export class Hud {
         <div class="hud-buttons">
           <button class="hud-menu" aria-label="Menu">☰</button>
           <button class="hud-menu hud-mute" aria-label="Audio (N)" title="Audio (N)">🔊</button>
+          <div class="hud-pois" title="Luoghi scoperti">📍 <span></span></div>
         </div>
         <div class="hud-mission hidden">
           <div class="hud-mission-title"></div>
           <div class="hud-mission-detail"></div>
           <div class="hud-mission-row"><span class="hud-timer" title="⏳ tempo per la consegna (parte al ritiro) · ⏱ tempo rimasto"></span><span class="hud-score"></span></div>
         </div>
-        <div class="hud-pois" title="Luoghi scoperti">📍 <span></span></div>
       </div>
       <div class="hud-street"><div class="hud-street-name"></div><div class="hud-zone"></div></div>
       <div class="hud-topright">
