@@ -758,6 +758,8 @@ const distToRing = (p: Vec2, r: Ring): number => {
 const findBuilding = (p: Vec2): Building | undefined =>
   buildings.filter((x) => pointInRing(p, x.outline)).sort((x, y) => Math.abs(signedArea(x.outline)) - Math.abs(signedArea(y.outline)))[0];
 
+/** Lotti da spianare (scene): sagoma e quota. */
+const levelPads: { ring: Vec2[]; h: number }[] = [];
 for (const sc of SCENES) {
   const parts: string[] = [];
   // edifici indicati uno per uno
@@ -773,16 +775,18 @@ for (const sc of SCENES) {
       if (sb.color) b.color = sb.color;
       if (sb.roof) b.roof = sb.roof;
       if (sb.front) b.front = sb.front;
+      if (sb.level !== undefined) levelPads.push({ ring: b.outline, h: sb.level });
       b.part = 1; // niente piani in più né colori diversi per tratto: l'edificio è già quello delle foto
     }
   }
   parts.push(`edifici ${hit}/${sc.buildings.reduce((n, b) => n + b.at.length, 0)}`);
 
-  if (sc.road) {
-    const matches = roads.filter((r) => r.name === sc.road && r.drivable);
+  if (sc.road || sc.roadId) {
+    const matches = roads.filter((r) => (sc.roadId ? r.id === sc.roadId : r.name === sc.road) && r.drivable);
     if (matches.length !== 1) { sceneLog.push(`⚠ ${sc.id}: ${matches.length} vie "${sc.road}" (ne serve una)`); continue; }
     const road = matches[0]!;
     if (sc.look) road.look = sc.look;
+    if (sc.look?.width) road.width = sc.look.width;
     const pts = road.points;
     const cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1]! + Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]));
@@ -817,7 +821,47 @@ for (const sc of SCENES) {
       const p = parallel(pl.at - 0.5, pl.at + 0.5, pl.side, pl.offset);
       scenePlants.push({ p: roundPt([(p[0]![0] + p[1]![0]) / 2, (p[0]![1] + p[1]![1]) / 2]), kind: pl.kind, osm: false });
     }
-    parts.unshift(`${sc.road} ${total.toFixed(0)} m`);
+    // edifici lungo i tratti: colori e altezze come in foto
+    let fronted = 0;
+    for (const fr of sc.frontage ?? []) {
+      const line = sub(fr.from, fr.to);
+      for (const b of buildings) {
+        if (b.style || b.kind === "church") continue;
+        const c = centroid(b.outline);
+        let best = Infinity, sideOk = false;
+        for (let i = 1; i < line.length; i++) {
+          const a = line[i - 1]!, q = line[i]!;
+          const d = distToSeg(c, a, q);
+          if (d < best) { best = d; sideOk = Math.sign((q[0] - a[0]) * (c[1] - a[1]) - (q[1] - a[1]) * (c[0] - a[0])) === fr.side; }
+        }
+        if (best > fr.within || !sideOk) continue;
+        b.color = pick(fr.colors, b.id, 23);
+        if (fr.height) b.height = r1(fr.height[0] + rand01(b.id, 24) * (fr.height[1] - fr.height[0]));
+        if (fr.shutters !== undefined) b.shutters = fr.shutters;
+        b.part = 1;
+        fronted++;
+      }
+    }
+    // file di arredo (panchine, bandiere, siepi, cartelloni)
+    let placed = 0;
+    for (const row of sc.rows ?? []) {
+      for (let s = row.from; s <= row.to + 1e-6; s += row.every || 1e9) {
+        const q = parallel(s - 0.5, s + 0.5, row.side, row.offset);
+        const p: Vec2 = roundPt([(q[0]![0] + q[1]![0]) / 2, (q[0]![1] + q[1]![1]) / 2]);
+        const dir: Vec2 = [q[1]![0] - q[0]![0], q[1]![1] - q[0]![1]];
+        // verso la strada: +z locale puntato verso l'asse
+        const nrm: Vec2 = [dir[1] * row.side, -dir[0] * row.side];
+        const r = row.facing === "along" ? Math.atan2(dir[0], dir[1]) : row.facing === "away" ? Math.atan2(-nrm[0], -nrm[1]) : Math.atan2(nrm[0], nrm[1]);
+        // niente arredo sulle altre strade (incroci, vialetti)
+        const onRoad = roads.some((o) => o !== road && o.kind !== "footway" && o.points.some((_, i) => i > 0 && distToSeg(p, o.points[i - 1]!, o.points[i]!) < o.width / 2 + 0.8));
+        if (onRoad) continue;
+        sceneItems.push({ k: row.k, p, r: Math.round(r * 1000) / 1000 });
+        placed++;
+      }
+    }
+    parts.unshift(`${sc.road ?? sc.roadId} ${total.toFixed(0)} m`);
+    if (fronted) parts.push(`edifici lungo la via ${fronted}`);
+    if (placed) parts.push(`arredo ${placed}`);
     parts.push(`recinzioni ${sc.fences?.length ?? 0}, lotti ${sc.areas?.length ?? 0}, piante ${sc.plants?.length ?? 0}`);
   }
 
@@ -972,10 +1016,12 @@ for (const r of roads) {
   // spezza la polilinea in tratti di segmenti consecutivi nella stessa cella
   let runStart = 0;
   let runCell: string | null = null;
+  const cumR = [0];
+  for (let i = 1; i < r.points.length; i++) cumR.push(cumR[i - 1]! + Math.hypot(r.points[i]![0] - r.points[i - 1]![0], r.points[i]![1] - r.points[i - 1]![1]));
   const flush = (end: number) => {
     if (runCell === null || end <= runStart) return;
     const [cx, cz] = runCell.split("_").map(Number) as [number, number];
-    getChunk(cx, cz).roads.push({ ...r, points: r.points.slice(runStart, end + 1) });
+    getChunk(cx, cz).roads.push({ ...r, points: r.points.slice(runStart, end + 1), ...(r.look && runStart ? { s0: r1(cumR[runStart]!) } : {}) });
   };
   for (let i = 1; i < r.points.length; i++) {
     const a = r.points[i - 1]!, b = r.points[i]!;
@@ -1272,6 +1318,32 @@ if (existsSync(DEM_PATH)) {
       }
     }
     terrainStats2 += `; strade livellate (pendenza ≤ ${MAX_GRADE * 100}%): ${graded} punti del terreno adattati`;
+  }
+
+  // ── Lotti spianati delle scene: quota fissa dentro la sagoma, raccordo morbido intorno
+  {
+    const BL = 14;
+    let pads = 0;
+    for (const pad of levelPads) {
+      const xs = pad.ring.map((p) => p[0]), zs = pad.ring.map((p) => p[1]);
+      const i0 = Math.max(0, Math.floor((Math.min(...xs) - BL - x0) / TERRAIN_STEP)), i1 = Math.min(nx - 1, Math.ceil((Math.max(...xs) + BL - x0) / TERRAIN_STEP));
+      const j0 = Math.max(0, Math.floor((Math.min(...zs) - BL - z0) / TERRAIN_STEP)), j1 = Math.min(nz - 1, Math.ceil((Math.max(...zs) + BL - z0) / TERRAIN_STEP));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const idx = j * nx + i;
+        if (hs[idx]! < 0) continue;
+        const p: Vec2 = [x0 + i * TERRAIN_STEP, z0 + j * TERRAIN_STEP];
+        let d = 0;
+        if (!pointInRing(p, pad.ring)) {
+          d = Infinity;
+          for (let k = 0; k < pad.ring.length; k++) d = Math.min(d, distToSeg(p, pad.ring[k]!, pad.ring[(k + 1) % pad.ring.length]!));
+        }
+        if (d >= BL) continue;
+        const w = 1 - d / BL, s2 = w * w * (3 - 2 * w);
+        hs[idx] = Math.round((hs[idx]! / 10 + (pad.h - hs[idx]! / 10) * s2) * 10);
+        pads++;
+      }
+    }
+    if (pads) terrainStats2 += `; lotti spianati: ${pads} punti`;
   }
 
   terrainBin = Buffer.from(hs.buffer);

@@ -291,6 +291,9 @@ const FENCE_COLORS = {
   concrete: new THREE.Color("#b6b2a8"),
   sheet: new THREE.Color("#8d9599"),
   rust: new THREE.Color("#6b4a35"),
+  wood: new THREE.Color("#7a6248"),
+  tiles: new THREE.Color("#a58472"),
+  cotto: new THREE.Color("#b5603f"),
 };
 
 /** Recinzioni e muretti di confine. */
@@ -329,6 +332,42 @@ function buildFences(fb: FB, fences: Fence[], ground: (x: number, z: number) => 
           const d = pts[1]![0] - pts[0]![0], e = pts[1]![1] - pts[0]![1], l = Math.hypot(d, e) || 1;
           boxQuads(fb, p, [d / l, e / l], 0.12, 0.12, ground(p[0], p[1]) - 0.3, ground(p[0], p[1]) + 2.2, C.iron, 1, seed);
         }
+        break;
+      case "ringhiera-tubolare": {
+        // passeggiata rialzata di un cordolo: la ringhiera parte da lì; montanti ogni 2,4 m, due correnti
+        const base = 0.3;
+        for (const { p, d } of alongLine(pts, 2.4)) {
+          const y = ground(p[0], p[1]) + base;
+          boxQuads(fb, p, d, 0.06, 0.06, y - 0.4, y + 1.05, C.white, 1, seed);
+        }
+        for (let k = 1; k < pts.length; k++) {
+          const a = pts[k - 1]!, b = pts[k]!, L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (L < 0.05) continue;
+          const mid: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], d: Vec2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+          const y = Math.max(ground(a[0], a[1]), ground(b[0], b[1])) + base;
+          for (const h of [0.5, 1.0]) boxQuads(fb, mid, d, L + 0.04, 0.05, y + h, y + h + 0.05, C.white, 1, seed);
+        }
+        break;
+      }
+      case "rete-paletti": {
+        // paletti di legno storti ogni 2,6 m e tre fili
+        for (const { p, d } of alongLine(pts, 2.6)) {
+          const y = ground(p[0], p[1]);
+          const lean = Math.sin(p[0] * 3.1 + p[1] * 1.7) * 0.06;
+          boxQuads(fb, [p[0] + d[1] * lean, p[1] - d[0] * lean], d, 0.1, 0.1, y - 0.3, y + 1.35 + lean, C.wood, 1, seed);
+        }
+        for (let k = 1; k < pts.length; k++) {
+          const a = pts[k - 1]!, b = pts[k]!, L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (L < 0.05) continue;
+          const mid: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], d: Vec2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+          const y = (ground(a[0], a[1]) + ground(b[0], b[1])) / 2;
+          for (const h of [0.45, 0.85, 1.2]) boxQuads(fb, mid, d, L, 0.015, y + h, y + h + 0.015, C.iron, 1, seed);
+        }
+        break;
+      }
+      case "muro-rivestito":
+        // muretto con rivestimento a piastrelle e copertina in cotto (foto: lato monte del lungomare)
+        thickWall(fb, pts, 0.35, 1.35, ground, C.tiles, K_STONE, seed + 3, C.cotto);
         break;
       case "paletti":
         for (const p of [pts[0]!, pts[pts.length - 1]!]) boxQuads(fb, p, [1, 0], 0.16, 0.16, ground(p[0], p[1]) - 0.3, ground(p[0], p[1]) + 1.9, C.rust, 1, seed);
@@ -604,6 +643,26 @@ function buildChurch(fb: FB, b: Building, g: number, y0: number, stone: THREE.Co
   }
 }
 
+/** Merlatura (merli squadrati) lungo il parapetto del tetto: stile "palazzo". */
+function buildBattlements(fb: FB, b: Building, g: number, wall: THREE.Color): void {
+  const seed = Math.abs(b.id) % 1009;
+  const top = g + b.height + 0.9; // sopra il parapetto
+  const k = wall.clone().lerp(WHITE, 0.2);
+  const ring = b.outline;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i]!, c = ring[(i + 1) % ring.length]!;
+    const L = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    if (L < 1.5) continue;
+    const d: Vec2 = [(c[0] - a[0]) / L, (c[1] - a[1]) / L], nIn: Vec2 = [-d[1], d[0]];
+    const n = Math.floor(L / 1.2);
+    for (let j = 0; j < n; j++) {
+      const s = (j + 0.5) * (L / n);
+      const p: Vec2 = [a[0] + d[0] * s + nIn[0] * 0.15, a[1] + d[1] * s + nIn[1] * 0.15];
+      boxQuads(fb, p, d, 0.55, 0.3, top - 0.05, top + 0.6, k, 1, seed);
+    }
+  }
+}
+
 /** Numero pseudo-casuale deterministico da un intero. */
 function rnd(seed: number): () => number {
   let s = (seed % 2147483646) + 1;
@@ -652,6 +711,7 @@ export function buildBuildingsGeometry(
     if (b.style === "loggia") { buildLoggia(fb, b, g, y0, base, roofC); continue; }
     if (b.style === "scheletro") { buildSkeleton(fb, b, g, y0, base); continue; }
     if (b.style === "chiesa") { buildChurch(fb, b, g, y0, base, roofC); continue; }
+    if (b.style === "palazzo") buildBattlements(fb, b, g, base);
     const rustico = b.style === "rustico";
     if (b.style === "villa") buildHipRoof(fb, b, g + b.height, color(b.roof), base);
     const big = b.height >= 5;
@@ -715,8 +775,16 @@ export function buildBuildingsGeometry(
           const A0 = V(p0[0], y0, p0[1]), B0 = V(p1[0], y0, p1[1]);
           const Am = V(p0[0], aoTop, p0[1]), Bm = V(p1[0], aoTop, p1[1]);
           const A1 = V(p0[0], wallTop, p0[1]), B1 = V(p1[0], wallTop, p1[1]);
-          fb.quad(A0, B0, Bm, Am, n, [dark, dark, wall, wall], tag, [0, L, L, 0], L, seed, kind);
-          fb.quad(Am, Bm, B1, A1, n, [wall, wall, wall, wall], tag, [0, L, L, 0], L, seed, kind);
+          if (b.style === "palazzo" && !courtyard) {
+            // basamento bugnato in pietra chiara fino al primo marcapiano
+            const yB = g + 3.6, stoneK = tmp.copy(wall).lerp(color("#d8c7a6"), 0.7).clone();
+            const Ab = V(p0[0], yB, p0[1]), Bb = V(p1[0], yB, p1[1]);
+            fb.quad(A0, B0, Bb, Ab, n, [stoneK.clone().multiplyScalar(0.7), stoneK.clone().multiplyScalar(0.7), stoneK, stoneK], tag, [0, L, L, 0], L, seed, K_STONE);
+            fb.quad(Ab, Bb, B1, A1, n, [wall, wall, wall, wall], tag, [0, L, L, 0], L, seed, kind);
+          } else {
+            fb.quad(A0, B0, Bm, Am, n, [dark, dark, wall, wall], tag, [0, L, L, 0], L, seed, kind);
+            fb.quad(Am, Bm, B1, A1, n, [wall, wall, wall, wall], tag, [0, L, L, 0], L, seed, kind);
+          }
 
           const plain = (P: THREE.Vector3, Q: THREE.Vector3, Rr: THREE.Vector3, S: THREE.Vector3, nn: THREE.Vector3, k4: THREE.Color = wall) =>
             fb.quad(P, Q, Rr, S, nn, [k4, k4, k4, k4], tag, [0, 0, 0, 0], 1, seed, 1);

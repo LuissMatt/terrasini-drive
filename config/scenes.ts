@@ -11,7 +11,7 @@
  * `offsetLine`: +1 = a destra di chi percorre la via nel verso dei punti OSM), distanza
  * dall'asse e tratto in metri dall'inizio della via.
  */
-import type { BuildingStyle, FenceKind, RoadLook, Tree, Vec2 } from "../src/world/types.ts";
+import type { BuildingStyle, FenceKind, RoadLook, SceneItemKind, Tree, Vec2 } from "../src/world/types.ts";
 
 export interface SceneBuilding {
   /** Punti dentro le sagome da modificare (uno per edificio). */
@@ -23,13 +23,15 @@ export interface SceneBuilding {
   roof?: string;
   /** Solo "loggia": verso (x, z) in cui guarda la facciata a gradoni. */
   front?: Vec2;
+  /** Terreno spianato a questa quota (m) sotto la sagoma, raccordato in 14 m: il DEM a 8 m non vede i lotti spianati. */
+  level?: number;
 }
 
 /** Striscia lungo una via: lato, distanza dall'asse (m), tratto [from, to] in metri dall'inizio. */
 export interface Band { side: number; offset: number; from: number; to: number }
 
 export interface SceneFence extends Band { kind: FenceKind }
-export interface SceneArea extends Band { kind: "scrub"; depth: number }
+export interface SceneArea extends Band { kind: "scrub" | "grass"; depth: number }
 
 /** Piazza pedonale: lastre di pietra, palazzi intorno, dehors dei bar lungo i lati lunghi. */
 export interface ScenePlaza {
@@ -47,8 +49,9 @@ export interface Scene {
   id: string;
   /** Da dove viene la ricostruzione. */
   source: string;
-  /** Nome della via OSM (deve esistere una sola way guidabile con questo nome). */
+  /** Nome della via OSM (deve esistere una sola way guidabile con questo nome, o si dà `roadId`). */
   road?: string;
+  roadId?: number;
   look?: RoadLook;
   /** Prolungamento sterrato oltre la fine dell'asfalto (m). */
   trackAfterEnd?: number;
@@ -58,6 +61,10 @@ export interface Scene {
   areas?: SceneArea[];
   plants?: { kind: Tree["kind"]; side: number; offset: number; at: number }[];
   plaza?: ScenePlaza;
+  /** Edifici lungo un tratto della via (centroide entro `within` m dall'asse, sul lato dato). */
+  frontage?: { side: number; from: number; to: number; within: number; colors: string[]; height?: [number, number]; shutters?: number }[];
+  /** File di arredo lungo la via: un oggetto ogni `every` m tra `from` e `to` (lato, distanza dall'asse). */
+  rows?: { k: SceneItemKind; side: number; offset: number; from: number; to: number; every: number; facing?: "road" | "away" | "along" }[];
 }
 
 const WHITE = "#f1ede3";
@@ -76,7 +83,7 @@ export const SCENES: Scene[] = [
       sidewalks: [1],
       concrete: true,
       sidewalkWidth: 1.5,
-      poles: { side: 1, every: 32, from: 16 },
+      poles: [{ side: 1, every: 32, from: 16 }],
       parking: { side: -1, from: 12, to: 78 },
     },
     trackAfterEnd: 16,
@@ -164,5 +171,72 @@ export const SCENES: Scene[] = [
       frontage: { within: 4, height: 10.4, colors: ["#e9d8b2", "#e4cfa3", "#eedfbf", "#dfc79c", "#e8d3a8"], shutters: 1, except: [[25.3, 67.3]] },
       dehors: { minEdge: 30, depth: 7.5, every: 4.6 },
     },
+  },
+  {
+    id: "lungomare-impastato",
+    source: "5 foto Street View (2023–2026) fornite dall'autore, tutte verso est (il paese), mare a sinistra",
+    // Way OSM 233637538 (1578 m): parte a est vicino al porto e va verso ovest lungo la costa.
+    // Il lato +1 è sempre il mare. Progressive in metri dall'estremo est. Le foto: Palazzo d'Aumale
+    // (~100–170 m), il prato del Piazzale del Mediterraneo (~200–330 m), lo spiazzo col cartellone (~450 m),
+    // il muretto rivestito e i campi recintati (oltre i 550 m). Le distanze dei tratti senza foto sono stimate.
+    roadId: 233637538,
+    look: {
+      width: 7.5,
+      sidewalkRanges: [
+        { side: 1, from: 0, to: 1000, width: 2.6, style: "rosa" },
+        { side: -1, from: 0, to: 400, width: 2.2, style: "cemento" },
+      ],
+      markings: { yellow: 1, blue: { side: -1, from: 20, to: 1000 } },
+      poles: [
+        { side: -1, every: 26, from: 95, to: 390, kind: "pastorale" },
+        { side: -1, every: 34, from: 420, to: 1000, kind: "pole" },
+      ],
+      parking: { side: -1, from: 25, to: 330 },
+    },
+    buildings: [
+      // Palazzo d'Aumale (museo): rosa antico, basamento in pietra, merlatura in cima (foto 5)
+      { at: [[-337.1, -174.1]], style: "palazzo", height: 10.6, level: 9, color: "#e2c4b6", roof: "#d9cfc0" },
+    ],
+    frontage: [
+      // oltre il piazzale: case basse bianche, poche e lontane dalla strada (foto 1–3)
+      { side: -1, from: 400, to: 1000, within: 80, colors: ["#f4f2ec", "#efece4", "#f6f3ea", "#ebe6da"], height: [3.6, 7.0], shutters: 3 },
+    ],
+    fences: [
+      // ringhiera bianca a tubi sul bordo esterno della passeggiata
+      { kind: "ringhiera-tubolare", side: 1, offset: 6.25, from: 2, to: 1000 },
+      // lato monte: muretto rivestito con copertina in cotto (foto 2), poi campi con paletti e fili (foto 1)
+      { kind: "muro-rivestito", side: -1, offset: 6.0, from: 540, to: 610 },
+      { kind: "rete-paletti", side: -1, offset: 6.5, from: 640, to: 1000 },
+    ],
+    areas: [
+      // scarpata verso gli scogli: erba secca e agavi
+      { kind: "scrub", side: 1, offset: 6.4, from: 0, to: 1000, depth: 7 },
+      // prato del Piazzale del Mediterraneo (foto 4)
+      { kind: "grass", side: -1, offset: 6.2, from: 195, to: 335, depth: 16 },
+      // spiazzo incolto con il cartellone (foto 3) e campi oltre la recinzione (foto 1)
+      { kind: "scrub", side: -1, offset: 4.5, from: 405, to: 530, depth: 40 },
+      { kind: "scrub", side: -1, offset: 7, from: 640, to: 1000, depth: 25 },
+    ],
+    plants: [
+      { kind: "bush", side: 1, offset: 8.5, at: 60 }, { kind: "bush", side: 1, offset: 9, at: 210 },
+      { kind: "bush", side: 1, offset: 8.2, at: 380 }, { kind: "bush", side: 1, offset: 8.8, at: 520 },
+      { kind: "bush", side: 1, offset: 8.4, at: 700 }, { kind: "bush", side: 1, offset: 8.6, at: 860 },
+      { kind: "palm", side: -1, offset: 9, at: 230 }, { kind: "palm", side: -1, offset: 12, at: 300 },
+    ],
+    rows: [
+      // panchine rivolte al mare lungo la passeggiata
+      { k: "bench", side: 1, offset: 5.4, from: 40, to: 1000, every: 45, facing: "away" },
+      // pennoni con le bandiere davanti a Palazzo d'Aumale (foto 5)
+      { k: "flag_si", side: 1, offset: 5.9, from: 90, to: 90, every: 0, facing: "along" },
+      { k: "flag_de", side: 1, offset: 5.9, from: 104, to: 104, every: 0, facing: "along" },
+      { k: "flag_eu", side: 1, offset: 5.9, from: 118, to: 118, every: 0, facing: "along" },
+      { k: "flag_it", side: 1, offset: 5.9, from: 132, to: 132, every: 0, facing: "along" },
+      { k: "flag_de", side: 1, offset: 5.9, from: 146, to: 146, every: 0, facing: "along" },
+      { k: "flag_eu", side: 1, offset: 5.9, from: 160, to: 160, every: 0, facing: "along" },
+      // prato del piazzale con le siepi (foto 4)
+      { k: "hedge", side: -1, offset: 6.6, from: 200, to: 330, every: 2.6, facing: "along" },
+      // cartellone nello spiazzo (foto 3)
+      { k: "billboard", side: -1, offset: 9, from: 455, to: 455, every: 0, facing: "along" },
+    ],
   },
 ];

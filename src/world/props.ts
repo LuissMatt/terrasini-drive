@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { rayToEdges } from "./buildings";
 import type { Spot } from "./details";
-import { densify, distToPolyline, KERB_H, NearIndex, roadSurface, roadY, SURF, sidewalkWidth } from "./roads";
+import { densify, distToPolyline, KERB_H, NearIndex, roadSurface, roadY, SURF, sidewalkAt, sidewalkWidth } from "./roads";
 import type { Building, Fence, Poi, Ring, Road, SceneItem, Tree, Vec2 } from "./types";
 
 /**
@@ -15,6 +15,14 @@ export interface ChunkProps {
   pole: Spot[];
   bush: Spot[];
   /** Arredo delle scene: ombrelloni, fioriere, tavolini, palme in vaso, lampioni da piazza. */
+  pastorale: Spot[];
+  bench: Spot[];
+  flag_it: Spot[];
+  flag_de: Spot[];
+  flag_eu: Spot[];
+  flag_si: Spot[];
+  hedge: Spot[];
+  billboard: Spot[];
   umbrella: Spot[];
   planter: Spot[];
   table: Spot[];
@@ -87,7 +95,7 @@ export function placeProps(
   /** Edifici dei chunk vicini (le strade al bordo del chunk vedono anche quelli). */
   neighbourBuildings: Building[] = [],
 ): ChunkProps {
-  const out: ChunkProps = { lamp: [], pole: [], bush: [], umbrella: [], planter: [], table: [], palmpot: [], lamppost: [], car: [], van: [], bin: [], tree: [], pine: [], palm: [], carRings: [], wires: [] };
+  const out: ChunkProps = { lamp: [], pole: [], bush: [], pastorale: [], bench: [], flag_it: [], flag_de: [], flag_eu: [], flag_si: [], hedge: [], billboard: [], umbrella: [], planter: [], table: [], palmpot: [], lamppost: [], car: [], van: [], bin: [], tree: [], pine: [], palm: [], carRings: [], wires: [] };
   const allB = [...chunk.buildings, ...neighbourBuildings];
   const edges = new EdgeGrid(allB);
   const near = new NearIndex(10);
@@ -118,16 +126,20 @@ export function placeProps(
     const y0 = roadY(r);
     const seed = Math.abs(r.id) % 100000;
 
-    // pali della luce alti, da un lato solo, a passo fisso (vie ricostruite dalle foto)
+    // pali della luce (alti zincati o a pastorale) da un lato, a passo fisso, nei tratti indicati (scene)
+    const s0 = r.s0 ?? 0;
     const poles = r.look?.poles;
-    if (poles) {
-      for (let d = poles.from; d < total - 2; d += poles.every) {
+    for (const pl of poles ?? []) {
+      const first = pl.from + Math.ceil(Math.max(0, s0 - pl.from) / pl.every) * pl.every - s0;
+      for (let d = first; d < total - 1 && d + s0 <= (pl.to ?? Infinity); d += pl.every) {
+        if (d < 0) continue;
         const { p, dir } = at(d);
         const left: Vec2 = [-dir[1], dir[0]];
-        const off = (hw + (sw ? sw - 0.35 : 0.6)) * poles.side; // left = lato +1 di offsetLine
+        const swHere = sidewalkAt(r, pl.side, d + s0)?.width ?? (r.look?.sidewalks?.includes(pl.side) ? sw : 0);
+        const off = (hw + (swHere ? swHere - 0.35 : 0.6)) * pl.side; // left = lato +1 di offsetLine
         const q: Vec2 = [p[0] + left[0] * off, p[1] + left[1] * off];
         if (inOther(q, r, 0.6)) continue;
-        out.pole.push({ x: q[0], y: ground(q[0], q[1]) + y0 + (sw ? KERB_H : 0), z: q[1], rot: Math.atan2(-left[0] * poles.side, -left[1] * poles.side) });
+        out[pl.kind ?? "pole"].push({ x: q[0], y: ground(q[0], q[1]) + y0 + (swHere ? KERB_H : 0), z: q[1], rot: Math.atan2(-left[0] * pl.side, -left[1] * pl.side) });
       }
     }
     // lampioni: ogni ~26 m, lati alterni, solo in paese
@@ -150,7 +162,7 @@ export function placeProps(
         if (da[0] * dir[0] + da[1] * dir[1] < 0.985 || db[0] * dir[0] + db[1] * dir[1] < 0.985) continue;
         const left: Vec2 = [-dir[1], dir[0]];
         const park = r.look?.parking;
-        if (park && (d < park.from || d > park.to)) continue;
+        if (park && (d + s0 < park.from || d + s0 > park.to)) continue;
         for (const sd of park ? [park.side] : [1, -1]) {
           const roll = h2(seed + sd * 17, d * 3.1);
           if (roll > (park ? 0.62 : 0.5)) continue;
@@ -241,7 +253,7 @@ export function placeProps(
   for (const it of chunk.items ?? []) {
     const [x, z] = it.p;
     out[it.k].push({ x, y: ground(x, z) + 0.15, z, rot: it.r });
-    const half: [number, number] | null = it.k === "planter" ? [0.25, 0.8] : it.k === "palmpot" ? [0.45, 0.45] : it.k === "lamppost" || it.k === "umbrella" ? [0.15, 0.15] : null;
+    const half: [number, number] | null = it.k === "planter" ? [0.25, 0.8] : it.k === "hedge" ? [0.4, 1.0] : it.k === "billboard" ? [0.2, 2.2] : it.k === "palmpot" ? [0.45, 0.45] : it.k === "lamppost" || it.k === "umbrella" ? [0.15, 0.15] : null;
     if (!half) continue;
     // la rotazione dello spot porta +z lungo (sin r, cos r): il lato lungo della fioriera è z locale
     const ax: Vec2 = [Math.cos(it.r), -Math.sin(it.r)], az: Vec2 = [Math.sin(it.r), Math.cos(it.r)];

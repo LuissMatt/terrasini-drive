@@ -32,7 +32,7 @@ import { NIGHT } from "./world/noise";
 import { CENTRO_RADIUS } from "./world/roads";
 import { Pedestrians, pedestrianPaths } from "./game/pedestrians";
 import {
-  balconyRailGeometry, balconySlabGeometry, binGeometry, bushGeometry, carGeometry, lamppostGeometry, palmPotGeometry, planterGeometry, poleGeometry, tableGeometry, umbrellaGeometry, vanGeometry, createRailMaterial, DetailManager, lampGeometry, palmGeometry, pineGeometry,
+  balconyRailGeometry, balconySlabGeometry, benchGeometry, billboardGeometry, binGeometry, bushGeometry, flagDeGeometry, flagEuGeometry, flagItGeometry, flagSiGeometry, hedgeGeometry, pastoraleGeometry, carGeometry, lamppostGeometry, palmPotGeometry, planterGeometry, poleGeometry, tableGeometry, umbrellaGeometry, vanGeometry, createRailMaterial, DetailManager, lampGeometry, palmGeometry, pineGeometry,
   potGeometry, treeGeometry,
 } from "./world/details";
 import { SurfaceIndex } from "./world/surface";
@@ -138,6 +138,12 @@ if (uNight > 0.01 && distance(vColor.rgb, vec3(${bulb.r.toFixed(4)}, ${bulb.g.to
   const R = preset.detailRadius;
   details.addKind("lamp", [lampGeometry()], [lambertVC], 300, R * 1.4, setup.shadows);
   details.addKind("pole", [poleGeometry()], [lambertVC], 120, R * 1.6, setup.shadows);
+  details.addKind("pastorale", [pastoraleGeometry()], [lambertVC], 80, R * 1.6, setup.shadows);
+  details.addKind("bench", [benchGeometry()], [lambertVC], 120, R, false);
+  for (const [k, g] of [["flag_it", flagItGeometry()], ["flag_de", flagDeGeometry()], ["flag_eu", flagEuGeometry()], ["flag_si", flagSiGeometry()]] as const)
+    details.addKind(k, [g], [lambertVC], 30, R * 1.4, setup.shadows);
+  details.addKind("hedge", [hedgeGeometry()], [lambertVC], 300, R * 1.1, setup.shadows);
+  details.addKind("billboard", [billboardGeometry()], [lambertVC], 20, R * 1.6, setup.shadows);
   details.addKind("umbrella", [umbrellaGeometry()], [new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })], 200, R * 1.4, setup.shadows);
   details.addKind("planter", [planterGeometry()], [lambertVC], 400, R * 1.1, false);
   details.addKind("table", [tableGeometry()], [lambertVC], 200, R * 0.9, false);

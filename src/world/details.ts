@@ -407,3 +407,75 @@ export function lamppostGeometry(): THREE.BufferGeometry {
     .box(0.28, 0.03, 0.28, 0, 5.69, 0.9, "#f6e7b4")
     .build();
 }
+
+/** Panchina in legno con schienale e piedi in ghisa; chi si siede guarda verso +z. */
+export function benchGeometry(): THREE.BufferGeometry {
+  const b = new PartsBuilder();
+  for (const z of [-0.12, 0.02, 0.16]) b.box(1.8, 0.04, 0.11, 0, 0.45, z, "#8a6a48");
+  for (const y of [0.62, 0.76]) b.box(1.8, 0.1, 0.04, 0, y, -0.24, "#8a6a48");
+  for (const x of [-0.75, 0.75]) {
+    b.box(0.06, 0.45, 0.5, x, 0.22, 0, "#2d2f30");
+    b.box(0.06, 0.45, 0.05, x, 0.68, -0.25, "#2d2f30");
+  }
+  return b.build();
+}
+
+/** Pennone con bandiera a strisce (colori dall'alto o da sinistra), lungo l'asse x locale. */
+function flagGeometry(stripes: string[], vertical: boolean, emblem?: string): THREE.BufferGeometry {
+  const b = new PartsBuilder().cyl(0.04, 0.05, 7.5, 6, 0, 3.75, 0, "#d9d9d6").add(new THREE.SphereGeometry(0.08, 6, 4), 0, 7.55, 0, "#c9a640");
+  const W = 1.8, H = 1.2, n = stripes.length;
+  stripes.forEach((c, i) => {
+    if (vertical) b.box(W / n, H, 0.02, 0.05 + (i + 0.5) * (W / n), 6.8, 0, c);
+    else b.box(W, H / n, 0.02, 0.05 + W / 2, 6.8 + H / 2 - (i + 0.5) * (H / n), 0, c);
+  });
+  if (emblem) b.box(0.5, 0.5, 0.03, 0.05 + W * 0.3, 6.95, 0, emblem);
+  return b.build();
+}
+export const flagItGeometry = () => flagGeometry(["#1f8a4c", "#f4f4f2", "#cf2b37"], true);
+export const flagDeGeometry = () => flagGeometry(["#1c1c1c", "#d5232a", "#f2c200"], false);
+export const flagSiGeometry = () => flagGeometry(["#f4f4f2", "#1f4fa0", "#d5232a"], false, "#1f4fa0");
+export function flagEuGeometry(): THREE.BufferGeometry {
+  const b = new PartsBuilder().cyl(0.04, 0.05, 7.5, 6, 0, 3.75, 0, "#d9d9d6").box(1.8, 1.2, 0.02, 0.95, 6.8, 0, "#1f3f99");
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * Math.PI * 2;
+    b.box(0.08, 0.08, 0.04, 0.95 + Math.cos(a) * 0.35, 6.8 + Math.sin(a) * 0.35, 0, "#f2c200");
+  }
+  return b.build();
+}
+
+/** Siepe squadrata (pitosforo) lunga 2 m lungo z. */
+export function hedgeGeometry(): THREE.BufferGeometry {
+  return new PartsBuilder()
+    .box(0.8, 0.9, 2.0, 0, 0.45, 0, "#3f6a2e")
+    .box(0.7, 0.12, 1.9, 0, 0.94, 0, "#4c7a35")
+    .build();
+}
+
+/** Cartellone pubblicitario su due pali: pannello 4 × 2,6 m lungo z, visibile dai due lati. */
+export function billboardGeometry(): THREE.BufferGeometry {
+  return new PartsBuilder()
+    .box(0.16, 6.2, 0.16, 0, 3.1, -1.9, "#6e7275")
+    .box(0.16, 6.2, 0.16, 0, 3.1, 1.9, "#6e7275")
+    .box(0.12, 0.14, 4.2, 0, 6.15, 0, "#6e7275")
+    .box(0.1, 2.6, 4.0, 0, 4.6, 0, "#3a2a2a")
+    .box(0.12, 1.2, 1.6, 0, 4.9, -0.9, "#c6463a")
+    .box(0.12, 0.8, 1.5, 0, 4.3, 1.0, "#e8c27a")
+    .box(0.12, 0.3, 3.6, 0, 3.55, 0, "#f0ead8")
+    .build();
+}
+
+/** Lampione a pastorale (~7 m): palo grigio e due bracci curvi con lanterna, verso ±z. */
+export function pastoraleGeometry(): THREE.BufferGeometry {
+  const b = new PartsBuilder()
+    .cyl(0.13, 0.16, 0.6, 8, 0, 0.3, 0, "#5d6164")
+    .cyl(0.06, 0.09, 6.6, 7, 0, 3.6, 0, "#6c7073");
+  for (const s of [1, -1]) {
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 0.75;
+      b.add(new THREE.BoxGeometry(0.06, 0.06, 0.32), 0, 6.75 + Math.sin(a) * 0.45, s * (0.12 + (1 - Math.cos(a)) * 0.45 + k * 0.08), "#6c7073");
+    }
+    b.cyl(0.05, 0.2, 0.28, 6, 0, 7.05, s * 0.85, "#5d6164");
+    b.cyl(0.15, 0.1, 0.3, 6, 0, 6.8, s * 0.85, "#f6e7b4");
+  }
+  return b.build();
+}

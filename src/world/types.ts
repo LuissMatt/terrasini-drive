@@ -31,9 +31,10 @@ export interface Building {
  * - rustico: casa non finita, telaio in cemento e tamponature in mattoni forati;
  * - scheletro: solo pilastri e solai in cemento, senza muri;
  * - villa: intonaco pieno e tetto a padiglione in tegole;
+ * - palazzo: palazzo storico con basamento bugnato in pietra e merlatura in cima (Palazzo d'Aumale);
  * - chiesa: facciata barocca in pietra con due campanili sul lato `front`, navata con tetto in cotto.
  */
-export type BuildingStyle = "loggia" | "rustico" | "scheletro" | "villa" | "chiesa";
+export type BuildingStyle = "loggia" | "rustico" | "scheletro" | "villa" | "chiesa" | "palazzo";
 
 /** Recinzioni e muretti di confine (da config/scenes.ts). */
 export type FenceKind =
@@ -43,7 +44,10 @@ export type FenceKind =
   | "muro-pietra" // muro vecchio a blocchi di tufo
   | "muretto-cemento" // muretto basso di cemento grezzo
   | "lamiera" // cancello / recinzione in lamiera ondulata grigia
-  | "paletti"; // pali di un cancello aperto (fine dell'asfalto)
+  | "paletti" // pali di un cancello aperto (fine dell'asfalto)
+  | "ringhiera-tubolare" // ringhiera bianca a tubi (passeggiata a mare)
+  | "rete-paletti" // paletti di legno con fili (campi)
+  | "muro-rivestito"; // muretto con rivestimento in piastrelle e copertina in cotto
 
 export interface Fence {
   kind: FenceKind;
@@ -59,8 +63,14 @@ export interface RoadLook {
   /** Marciapiede in lastre di cemento invece che in mattonelle. */
   concrete?: true;
   sidewalkWidth?: number;
-  /** Pali della luce alti (zincati) sul lato indicato, ogni `lampEvery` m. */
-  poles?: { side: number; every: number; from: number };
+  /** Pali della luce (alti zincati o a pastorale) sul lato indicato, ogni `every` m, nel tratto [from, to]. */
+  poles?: { side: number; every: number; from: number; to?: number; kind?: "pole" | "pastorale" }[];
+  /** Larghezza della carreggiata disegnata (m), se diversa da OSM. */
+  width?: number;
+  /** Marciapiedi a tratti: lato, progressive, larghezza e pavimentazione. Sostituisce `sidewalks`. */
+  sidewalkRanges?: { side: number; from: number; to: number; width: number; style: "rosa" | "cemento" }[];
+  /** Segnaletica: linea gialla continua sul bordo `yellow` (lato), linea blu dei parcheggi sul lato `blue`.side. */
+  markings?: { yellow?: number; blue?: { side: number; from: number; to: number } };
   /** Auto parcheggiate solo su questo lato e in questo tratto (m dall'inizio). */
   parking?: { side: number; from: number; to: number };
 }
@@ -77,6 +87,8 @@ export interface Road {
   drivable: boolean;
   points: Vec2[];
   look?: RoadLook;
+  /** Progressiva (m) del primo punto lungo la way intera (i pezzi nei chunk ne sono tratti). */
+  s0?: number;
 }
 
 export type AreaKind = "scrub" | "beach" | "park" | "grass" | "residential" | "farmland" | "harbour" | "square" | "cemetery" | "island" | "water" | "pier" | "other";
@@ -179,7 +191,8 @@ export interface ChunkData {
   items?: SceneItem[];
 }
 
-export type SceneItemKind = "umbrella" | "planter" | "table" | "lamppost" | "palmpot";
+export type SceneItemKind = "umbrella" | "planter" | "table" | "lamppost" | "palmpot"
+  | "bench" | "flag_it" | "flag_de" | "flag_eu" | "flag_si" | "hedge" | "billboard";
 export interface SceneItem { k: SceneItemKind; p: Vec2; r: number }
 
 export const chunkKey = (cx: number, cz: number): string => `${cx}_${cz}`;

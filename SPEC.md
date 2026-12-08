@@ -270,6 +270,13 @@ CC0 o dell'autore.
   La Chiesa Madre ha una facciata a due ordini con timpano, due campanili con orologio, cella campanaria e
   cupolino, e la navata con tetto a capanna; di notte è illuminata. Il tratto di strada davanti alla chiesa è
   lastricato come in foto, anche se OSM lo segna in asfalto. Lo stile `chiesa` si aggiunge agli stili delle scene.
+- ✅ Lungomare Peppino Impastato, primo chilometro da est (5 foto): passeggiata a mare in mattoncini rosati con
+  ringhiera bianca a tubi, panchine e scarpata incolta verso gli scogli. La strada è in asfalto, con una linea gialla
+  verso il mare e le strisce blu dei parcheggi sul lato monte. Palazzo d'Aumale ha basamento in pietra e merlatura
+  (stile `palazzo`) su un lotto spianato, e davanti ci sono i pennoni con le bandiere. Seguono il prato del Piazzale
+  del Mediterraneo con le siepi e i lampioni a pastorale, lo spiazzo col cartellone, il muretto rivestito con
+  copertina in cotto, i campi con paletti e fili e le case basse bianche. Le scene ora possono usare: marciapiedi a
+  tratti, segnaletica, pali per tratti, edifici lungo la via, file di arredo e lotti spianati (`level`).
 
 ---
 
