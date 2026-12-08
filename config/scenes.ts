@@ -64,7 +64,8 @@ export interface Scene {
   /** Edifici lungo un tratto della via (centroide entro `within` m dall'asse, sul lato dato). */
   frontage?: { side: number; from: number; to: number; within: number; colors: string[]; height?: [number, number]; shutters?: number; plinth?: boolean }[];
   /** File di arredo lungo la via: un oggetto ogni `every` m tra `from` e `to` (lato, distanza dall'asse). */
-  rows?: { k: SceneItemKind; side: number; offset: number; from: number; to: number; every: number; facing?: "road" | "away" | "along" }[];
+  /** `toFacade`: l'oggetto va sulla facciata più vicina sul lato (lampioni a muro); `offset` è la distanza massima. */
+  rows?: { k: SceneItemKind; side: number; offset: number; from: number; to: number; every: number; facing?: "road" | "away" | "along"; toFacade?: boolean }[];
 }
 
 const WHITE = "#f1ede3";
@@ -273,4 +274,61 @@ export const SCENES: Scene[] = [
       { k: "lanterna", side: 1, offset: 4.3, from: 27.5, to: 950, every: 26, facing: "along" },
     ],
   },
+  ...viaRoma(),
 ];
+
+/**
+ * Via Roma, da Google Street View (2023–2025): 6 panorami ogni ~23 m, viste sui due lati e verso la Chiesa Madre.
+ * Due way OSM a senso unico da Piazza Duomo verso ovest: 737640909 (96 m, fino all'incrocio dopo il Corso) e
+ * 737640965 (56 m). Lato +1 = nord, lato -1 = sud. La via è stretta e senza alberi:
+ * - carreggiata di ~6 m, stalli bianchi e auto in sosta sul lato sud;
+ * - marciapiedi stretti in cotto, lanterne su mensola attaccate alle facciate;
+ * - case di 2–3 piani con balconi in ferro, persiane marroni e zoccolo; tra la piazza e il Corso, sul lato sud,
+ *   il vecchio edificio in pietra senza intonaco, con poche finestre piccole e grate.
+ */
+function viaRoma(): Scene[] {
+  const colors = ["#ecdcb8", "#e3b25f", "#e7b9a2", "#f1ede4", "#efd99a", "#dcc6a0", "#d9673f", "#e9cfa9"];
+  const look = (fromN: number, fromS: number, to: number, parkFrom: number): RoadLook => ({
+    width: 6,
+    noCenterLine: true,
+    sidewalkRanges: [
+      { side: 1, from: fromN, to, width: 2.6, style: "cotto" },
+      { side: -1, from: fromS, to, width: 2.6, style: "cotto" },
+    ],
+    markings: { blue: { side: -1, from: parkFrom, to, white: true } },
+    poles: [],
+    parking: { side: -1, from: parkFrom, to, density: 0.75, inset: 1.0, clear: 5 },
+    shops: false,
+  });
+  const rest = (to: number) => ({
+    frontage: [
+      { side: 1, from: 0, to, within: 9, colors, height: [6.4, 9.8] as [number, number], shutters: 1, plinth: true },
+      { side: -1, from: 0, to, within: 9, colors, height: [6.4, 9.8] as [number, number], shutters: 1, plinth: true },
+    ],
+    rows: [
+      { k: "lanterna_muro" as const, side: 1, offset: 9, from: 4, to, every: 11, facing: "road" as const, toFacade: true },
+      { k: "lanterna_muro" as const, side: -1, offset: 9, from: 9, to, every: 11, facing: "road" as const, toFacade: true },
+    ],
+  });
+  return [
+    {
+      id: "via-roma-est",
+      source: "Google Street View (2023–2025), 4 panorami tra Piazza Duomo e il Corso",
+      roadId: 737640909,
+      // all'inizio, a nord, la casa è sull'asse OSM (niente marciapiede); a sud c'è la piazza
+      look: look(30, 25, 96, 25),
+      buildings: [
+        { at: [[-14.0, 71.6], [-38.0, 83.0]], style: "antico", height: 9.2, color: "#c9b48c" },
+      ],
+      ...rest(96),
+    },
+    {
+      id: "via-roma-ovest",
+      source: "Google Street View (2023–2025), 2 panorami oltre il Corso",
+      roadId: 737640965,
+      look: look(0, 0, 56, 0),
+      buildings: [],
+      ...rest(56),
+    },
+  ];
+}

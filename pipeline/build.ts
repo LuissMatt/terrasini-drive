@@ -760,6 +760,8 @@ const findBuilding = (p: Vec2): Building | undefined =>
 
 /** Lotti da spianare (scene): sagoma e quota. */
 const levelPads: { ring: Vec2[]; h: number }[] = [];
+/** Edifici indicati uno per uno nelle scene: i colori "lungo la via" non li toccano. */
+const explicit = new Set<Building>();
 for (const sc of SCENES) {
   const parts: string[] = [];
   // edifici indicati uno per uno
@@ -776,6 +778,7 @@ for (const sc of SCENES) {
       if (sb.roof) b.roof = sb.roof;
       if (sb.front) b.front = sb.front;
       if (sb.level !== undefined) levelPads.push({ ring: b.outline, h: sb.level });
+      explicit.add(b);
       b.part = 1; // niente piani in più né colori diversi per tratto: l'edificio è già quello delle foto
     }
   }
@@ -826,7 +829,7 @@ for (const sc of SCENES) {
     for (const fr of sc.frontage ?? []) {
       const line = sub(fr.from, fr.to);
       for (const b of buildings) {
-        if (b.style || b.kind === "church") continue;
+        if (b.style || b.kind === "church" || explicit.has(b)) continue;
         const c = centroid(b.outline);
         // distanza dalla via: lo spigolo della sagoma più vicino (i blocchi profondi hanno il centroide lontano)
         let best = Infinity, sideOk = false;
@@ -852,14 +855,33 @@ for (const sc of SCENES) {
     for (const row of sc.rows ?? []) {
       for (let s = row.from; s <= row.to + 1e-6; s += row.every || 1e9) {
         const q = parallel(s - 0.5, s + 0.5, row.side, row.offset);
-        const p: Vec2 = roundPt([(q[0]![0] + q[1]![0]) / 2, (q[0]![1] + q[1]![1]) / 2]);
+        let p: Vec2 = roundPt([(q[0]![0] + q[1]![0]) / 2, (q[0]![1] + q[1]![1]) / 2]);
         const dir: Vec2 = [q[1]![0] - q[0]![0], q[1]![1] - q[0]![1]];
         // verso la strada: +z locale puntato verso l'asse
         const nrm: Vec2 = [dir[1] * row.side, -dir[0] * row.side];
+        if (row.toFacade) {
+          // dall'asse verso fuori fino al primo muro (entro `offset`): l'oggetto si appoggia lì
+          const nl = Math.hypot(nrm[0], nrm[1]) || 1, ux = -nrm[0] / nl, uz = -nrm[1] / nl;
+          const ax = p[0] - ux * row.offset, az = p[1] - uz * row.offset;
+          let hit = Infinity;
+          for (const b of buildings) {
+            const o = b.outline;
+            if (Math.abs(o[0]![0] - ax) > 80 || Math.abs(o[0]![1] - az) > 80) continue;
+            for (let i = 0; i < o.length; i++) {
+              const a = o[i]!, c = o[(i + 1) % o.length]!;
+              const ex = c[0] - a[0], ez = c[1] - a[1], den = ux * ez - uz * ex;
+              if (Math.abs(den) < 1e-9) continue;
+              const tt = ((a[0] - ax) * ez - (a[1] - az) * ex) / den, uu = ((a[0] - ax) * uz - (a[1] - az) * ux) / den;
+              if (tt > 0 && uu >= 0 && uu <= 1) hit = Math.min(hit, tt);
+            }
+          }
+          if (hit > row.offset) continue;
+          p = roundPt([ax + ux * (hit - 0.03), az + uz * (hit - 0.03)]);
+        }
         const r = row.facing === "along" ? Math.atan2(dir[0], dir[1]) : row.facing === "away" ? Math.atan2(-nrm[0], -nrm[1]) : Math.atan2(nrm[0], nrm[1]);
         // niente arredo sulle altre strade (incroci, vialetti)
         const onRoad = roads.some((o) => o !== road && o.kind !== "footway" && o.points.some((_, i) => i > 0 && distToSeg(p, o.points[i - 1]!, o.points[i]!) < o.width / 2 + 0.8));
-        if (onRoad || junctions.some((j) => Math.hypot(j[0] - p[0], j[1] - p[1]) < 13)) continue;
+        if (onRoad || (!row.toFacade && junctions.some((j) => Math.hypot(j[0] - p[0], j[1] - p[1]) < 13))) continue;
         sceneItems.push({ k: row.k, p, r: Math.round(r * 1000) / 1000 });
         placed++;
       }

@@ -33,10 +33,11 @@ export interface Building {
  * - rustico: casa non finita, telaio in cemento e tamponature in mattoni forati;
  * - scheletro: solo pilastri e solai in cemento, senza muri;
  * - villa: intonaco pieno e tetto a padiglione in tegole;
+ * - antico: vecchio edificio in pietra senza intonaco, muri pieni (poche finestre piccole);
  * - palazzo: palazzo storico con basamento bugnato in pietra e merlatura in cima (Palazzo d'Aumale);
  * - chiesa: facciata barocca in pietra con due campanili sul lato `front`, navata con tetto in cotto.
  */
-export type BuildingStyle = "loggia" | "rustico" | "scheletro" | "villa" | "chiesa" | "palazzo";
+export type BuildingStyle = "loggia" | "rustico" | "scheletro" | "villa" | "chiesa" | "palazzo" | "antico";
 
 /** Recinzioni e muretti di confine (da config/scenes.ts). */
 export type FenceKind =
@@ -72,12 +73,14 @@ export interface RoadLook {
   /** Marciapiedi a tratti: lato, progressive, larghezza e pavimentazione. Sostituisce `sidewalks`. */
   sidewalkRanges?: { side: number; from: number; to: number; width: number; style: "rosa" | "cemento" | "cotto" }[];
   /** Segnaletica: linea gialla continua sul bordo `yellow` (lato), linea blu dei parcheggi sul lato `blue`.side. */
-  markings?: { yellow?: number; blue?: { side: number; from: number; to: number } };
+  markings?: { yellow?: number; blue?: { side: number; from: number; to: number; white?: boolean } };
   /** Niente linea di mezzeria (senso unico stretto). */
   noCenterLine?: boolean;
   /** Auto parcheggiate solo su questo lato e in questo tratto (m dall'inizio). */
   /** Auto parcheggiate: lato (+1 / -1, 0 = entrambi), tratto e densità (0–1, default 0.62). */
-  parking?: { side: number; from: number; to: number; density?: number; inset?: number };
+  parking?: { side: number; from: number; to: number; density?: number; inset?: number; clear?: number };
+  /** false: niente negozi al piano terra anche se il nome la fa sembrare una via principale. */
+  shops?: boolean;
 }
 
 export type RoadKind =
@@ -197,7 +200,7 @@ export interface ChunkData {
 }
 
 export type SceneItemKind = "umbrella" | "planter" | "table" | "lamppost" | "palmpot"
-  | "ficus" | "lanterna" | "bench" | "flag_it" | "flag_de" | "flag_eu" | "flag_si" | "hedge" | "billboard";
+  | "ficus" | "lanterna" | "lanterna_muro" | "bench" | "flag_it" | "flag_de" | "flag_eu" | "flag_si" | "hedge" | "billboard";
 export interface SceneItem { k: SceneItemKind; p: Vec2; r: number }
 
 export const chunkKey = (cx: number, cz: number): string => `${cx}_${cz}`;

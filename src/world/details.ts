@@ -509,3 +509,15 @@ export function lanternaGeometry(): THREE.BufferGeometry {
   b.cyl(0.03, 0.06, 0.35, 6, 0, 4.3, 0, "#45484a");
   return b.build();
 }
+
+/** Lanterna a muro su mensola in ferro: piastra sul muro a z = 0, la lanterna sporge verso +z (la strada). */
+export function lanternaMuroGeometry(): THREE.BufferGeometry {
+  return new PartsBuilder()
+    .box(0.14, 0.4, 0.04, 0, 3.75, 0.02, "#3a3c3d")
+    .box(0.04, 0.04, 0.62, 0, 3.92, 0.33, "#3a3c3d")
+    .box(0.03, 0.3, 0.03, 0, 3.75, 0.18, "#3a3c3d")
+    .cyl(0.02, 0.02, 0.14, 5, 0, 3.83, 0.6, "#3a3c3d")
+    .cyl(0.15, 0.1, 0.34, 6, 0, 3.6, 0.6, "#f6e7b4")
+    .cyl(0.02, 0.19, 0.13, 6, 0, 3.83, 0.6, "#3a3c3d")
+    .build();
+}

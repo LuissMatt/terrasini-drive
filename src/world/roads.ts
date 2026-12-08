@@ -32,6 +32,8 @@ export const SURF = {
   asphaltBlue: 12,
   /** Marciapiede in cotto (mattonelle rosso mattone). */
   cotto: 13,
+  /** Stalli bianchi dei parcheggi sul bordo -u, senza altre linee. */
+  asphaltWhite: 14,
 } as const;
 
 /** Centro storico: entro questo raggio da Piazza Duomo (origine) le vie strette sono in basolato. */
@@ -232,7 +234,7 @@ export function buildRoadsGeometry(
       const plain = r.look?.noCenterLine && surf0 === SURF.asphaltLine ? SURF.asphalt : surf0;
       if (!mk || (plain !== SURF.asphalt && plain !== SURF.asphaltLine)) return plain;
       const blue = !!mk.blue && g >= mk.blue.from && g <= mk.blue.to;
-      if (!mk.yellow) return blue ? SURF.asphaltBlue : plain;
+      if (!mk.yellow) return blue ? (mk.blue!.white ? SURF.asphaltWhite : SURF.asphaltBlue) : plain;
       return blue ? SURF.asphaltYellowBlue : SURF.asphaltYellow;
     };
     const surf = surf0;
@@ -350,7 +352,7 @@ float stones(vec2 p, vec2 size, out vec2 id) {
   float blotch = fbm2(vWP * 0.12);
   vec3 c;
   vec2 id;
-  bool lineY = code > 8.5 && code < 10.5, lineB = (code > 8.5 && code < 9.5) || (code > 11.5 && code < 12.5);
+  bool lineY = code > 8.5 && code < 10.5, lineB = (code > 8.5 && code < 9.5) || (code > 11.5 && code < 12.5) || code > 13.5, lineW = code > 13.5;
   if (code < 0.5 || (code > 5.5 && code < 6.5) || lineY || lineB) {
     // asfalto scuro: grana, chiazze, bordi polverosi, rattoppi, macchie d'olio, solchi delle ruote
     float wu = fwidth(u) * 0.8 + 0.001, wv = fwidth(v) * 0.8 + 0.001;
@@ -390,7 +392,7 @@ float stones(vec2 p, vec2 size, out vec2 id) {
       if (lineY) c = mix(c, srgb(vec3(0.85, 0.66, 0.18)), y * wear * (1.0 - far * 0.4));
       if (lineB) {
         float b = band(-hw + 0.3, -hw + 0.42, u, wu) + band(-hw + 0.3, -hw + 2.3, u, wu) * band(0.0, 0.12, mod(v, 5.0), wv);
-        c = mix(c, srgb(vec3(0.14, 0.33, 0.78)), clamp(b, 0.0, 1.0) * wear * (1.0 - far * 0.4));
+        c = mix(c, lineW ? srgb(vec3(0.88, 0.87, 0.82)) : srgb(vec3(0.14, 0.33, 0.78)), clamp(b, 0.0, 1.0) * wear * (1.0 - far * 0.4));
       }
     } else if (code > 5.5) {
       float wear = 0.6 + 0.4 * vnoise(vWP * 3.0); // vernice consumata
@@ -425,7 +427,7 @@ float stones(vec2 p, vec2 size, out vec2 id) {
     c = mix(srgb(vec3(0.48, 0.46, 0.42)), tile, st);
     float wu = fwidth(u) * 0.8 + 0.001;
     c = mix(srgb(vec3(0.85, 0.83, 0.78)) * (0.92 + 0.1 * grain), c, smoothstep(0.22 - wu, 0.22 + wu, u));
-  } else if (code > 10.5) {
+  } else if (code > 10.5 && code < 13.5) {
     // mattoncini rosati (passeggiata a mare) o mattonelle in cotto (corso), cordolo chiaro verso la strada
     bool cotto = code > 12.5;
     vec2 q = vec2(v, u) / (cotto ? vec2(0.3, 0.15) : vec2(0.2, 0.1));

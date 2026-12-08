@@ -282,6 +282,10 @@ CC0 o dell'autore.
   blu sul lato ovest. I marciapiedi sono in cotto, con ficus potati a palla in aiuole quadrate e lampioni in ghisa a
   due lanterne. Le case a schiera sono di 2–3 piani, con intonaci pastello, zoccolo in pietra e persiane marroni.
   Vicino agli incroci non ci sono sosta né arredo, come nella realtà, e chi svolta non ci sbatte contro.
+- ✅ Via Roma (way 737640909 e 737640965, 153 m), da 6 panorami di Street View: senso unico stretto, auto in sosta
+  negli stalli bianchi sul lato sud, marciapiedi in cotto, lanterne su mensola attaccate alle facciate e case
+  senza negozi al piano terra. Tra la piazza e il Corso, sul lato sud, c'è il vecchio edificio in pietra senza
+  intonaco (stile `antico`). Nelle vie a senso unico il traffico ora sta al centro della carreggiata.
 
 ---
 

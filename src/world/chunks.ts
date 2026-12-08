@@ -101,7 +101,7 @@ export class ChunkManager {
     const group = new THREE.Group();
     group.name = `chunk_${ref.key}`;
     const props = placeProps(data, this.loader.city.meta.chunkSize, this.opts.ground, this.opts.trees ?? [], this.opts.pois ?? []);
-    const details: Record<string, Spot[]> = { lamp: props.lamp, pole: props.pole, bush: props.bush, pastorale: props.pastorale, ficus: props.ficus, lanterna: props.lanterna, bench: props.bench, flag_it: props.flag_it, flag_de: props.flag_de, flag_eu: props.flag_eu, flag_si: props.flag_si, hedge: props.hedge, billboard: props.billboard, umbrella: props.umbrella, planter: props.planter, table: props.table, palmpot: props.palmpot, lamppost: props.lamppost, car: props.car, van: props.van, bin: props.bin, tree: props.tree, pine: props.pine, palm: props.palm };
+    const details: Record<string, Spot[]> = { lamp: props.lamp, pole: props.pole, bush: props.bush, pastorale: props.pastorale, ficus: props.ficus, lanterna: props.lanterna, lanterna_muro: props.lanterna_muro, bench: props.bench, flag_it: props.flag_it, flag_de: props.flag_de, flag_eu: props.flag_eu, flag_si: props.flag_si, hedge: props.hedge, billboard: props.billboard, umbrella: props.umbrella, planter: props.planter, table: props.table, palmpot: props.palmpot, lamppost: props.lamppost, car: props.car, van: props.van, bin: props.bin, tree: props.tree, pine: props.pine, palm: props.palm };
     const built = buildBuildingsGeometry(data.buildings, this.opts.ground, props.wires, data.roads, data.fences);
     if (built) {
       details.balcony = built.balconies;

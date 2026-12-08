@@ -18,6 +18,7 @@ export interface ChunkProps {
   pastorale: Spot[];
   ficus: Spot[];
   lanterna: Spot[];
+  lanterna_muro: Spot[];
   bench: Spot[];
   flag_it: Spot[];
   flag_de: Spot[];
@@ -97,7 +98,7 @@ export function placeProps(
   /** Edifici dei chunk vicini (le strade al bordo del chunk vedono anche quelli). */
   neighbourBuildings: Building[] = [],
 ): ChunkProps {
-  const out: ChunkProps = { lamp: [], pole: [], bush: [], pastorale: [], ficus: [], lanterna: [], bench: [], flag_it: [], flag_de: [], flag_eu: [], flag_si: [], hedge: [], billboard: [], umbrella: [], planter: [], table: [], palmpot: [], lamppost: [], car: [], van: [], bin: [], tree: [], pine: [], palm: [], carRings: [], wires: [] };
+  const out: ChunkProps = { lamp: [], pole: [], bush: [], pastorale: [], ficus: [], lanterna: [], lanterna_muro: [], bench: [], flag_it: [], flag_de: [], flag_eu: [], flag_si: [], hedge: [], billboard: [], umbrella: [], planter: [], table: [], palmpot: [], lamppost: [], car: [], van: [], bin: [], tree: [], pine: [], palm: [], carRings: [], wires: [] };
   const allB = [...chunk.buildings, ...neighbourBuildings];
   const edges = new EdgeGrid(allB);
   const near = new NearIndex(10);
@@ -156,7 +157,7 @@ export function placeProps(
     }
 
     // auto parcheggiate sui due lati, mezze sul marciapiede come d'uso; ogni tanto un gruppo di cassonetti
-    if ((r.kind === "residential" || r.kind === "unclassified" || r.kind === "tertiary" || r.kind === "secondary") && surf !== SURF.basolato && r.width >= 5.5) {
+    if ((r.kind === "residential" || r.kind === "unclassified" || r.kind === "tertiary" || r.kind === "secondary") && (surf !== SURF.basolato || r.look?.parking) && r.width >= 5.5) {
       for (let d = 10; d < total - 10; d += 5.2) {
         const { p, dir } = at(d);
         // solo nei tratti dritti: in curva chi guida taglia verso il bordo
@@ -173,7 +174,7 @@ export function placeProps(
           const c: Vec2 = [p[0] + left[0] * off, p[1] + left[1] * off];
           if ((!park && !near.any(c, 12)) || nearPoi(c)) continue;
           // scene: niente sosta a meno di 12 m dagli incroci (chi svolta largo ci finirebbe contro)
-          if (park && others.some((o) => o.drivable && o.id !== r.id && distToPolyline(c, o.points) < 12)) continue;
+          if (park && others.some((o) => o.drivable && o.id !== r.id && distToPolyline(c, o.points) < (park.clear ?? 12))) continue;
           const len = isBins ? 4.4 : CAR_LEN, wid = isBins ? 1.25 : CAR_WID;
           const corners: Vec2[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [
             c[0] + dir[0] * a! * len / 2 + left[0] * b! * wid / 2,
@@ -181,7 +182,8 @@ export function placeProps(
           ]);
           // lato interno ad almeno 1,9 m dall'asse di ogni strada carrabile
           const innerC: Vec2 = [c[0] - left[0] * sd * wid / 2, c[1] - left[1] * sd * wid / 2];
-          if (others.some((o) => o.drivable && distToPolyline(innerC, o.points) < 1.9)) continue;
+          // (sosta delle scene sulla propria via: basta 1 m, la corsia resta dall'altra parte)
+          if (others.some((o) => o.drivable && distToPolyline(innerC, o.points) < (park && o.id === r.id ? 1.0 : 1.9))) continue;
           if (corners.some((q) => inOther(q, r, 0.8)) || edges.dist(c) < wid / 2 + 0.3 || corners.some((q) => edges.dist(q) < 0.15)) continue;
           // niente sovrapposizioni (strade sovrapposte, slot vicini)
           const busy = (o: Spot) => Math.hypot(o.x - c[0], o.z - c[1]) < (len + CAR_LEN) / 2 + 0.5;

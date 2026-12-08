@@ -73,6 +73,7 @@ float groundTile(float seed, float col, bool mainSt) {
 
 /** Vie principali: piano terra con negozi. */
 function isMainStreet(r: Road): boolean {
+  if (r.look?.shops === false) return false;
   if (!r.drivable) return r.kind === "pedestrian";
   return r.kind === "primary" || r.kind === "secondary" || r.kind === "tertiary" || /^(Corso|Via Roma|Piazza)/.test(r.name ?? "");
 }
@@ -772,7 +773,7 @@ export function buildBuildingsGeometry(
           // tipo: 0 facciata, 2 facciata su via principale (negozi al piano terra), 1 liscia
           const kind0 = !big ? 1 : rustico ? K_BRICK : !courtyard && onMain([(p0[0] + p1[0]) / 2 + n.x * 2, (p0[1] + p1[1]) / 2 + n.z * 2]) ? 2 : 0;
           // zoccolo (scene): codificato come parte frazionaria del tipo, solo sulle facciate disegnate dall'atlas
-          const kind = b.plinth && !courtyard && (kind0 === 0 || kind0 === 2) ? kind0 + 0.25 : kind0;
+          const kind = b.style === "antico" ? K_STONE : b.plinth && !courtyard && (kind0 === 0 || kind0 === 2) ? kind0 + 0.25 : kind0;
           // muro: banda di occlusione alla base, poi pieno fino al parapetto
           const A0 = V(p0[0], y0, p0[1]), B0 = V(p1[0], y0, p1[1]);
           const Am = V(p0[0], aoTop, p0[1]), Bm = V(p1[0], aoTop, p1[1]);

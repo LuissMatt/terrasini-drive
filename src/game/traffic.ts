@@ -265,7 +265,8 @@ export class Traffic {
       this.sample(a.e, a.fwd, a.s, tmp);
       a.dx = tmp.dx; a.dz = tmp.dz;
       // tiene la destra
-      const lane = Math.min(sp.lane, a.e.kind === "residential" || a.e.kind === "unclassified" ? 0.8 : sp.lane);
+      // a senso unico si sta in mezzo alla carreggiata (con la sosta ai due lati, come nelle vie del paese)
+      const lane = a.e.oneway ? 0 : Math.min(sp.lane, a.e.kind === "residential" || a.e.kind === "unclassified" ? 0.8 : sp.lane);
       a.x = tmp.x - tmp.dz * lane;
       a.z = tmp.z + tmp.dx * lane;
       // sterzata morbida
