@@ -30,7 +30,12 @@ export interface SceneBuilding {
 /** Striscia lungo una via: lato, distanza dall'asse (m), tratto [from, to] in metri dall'inizio. */
 export interface Band { side: number; offset: number; from: number; to: number }
 
-export interface SceneFence extends Band { kind: FenceKind }
+/** `lots`: recinzione divisa in proprietà di 12–22 m con un cancello in ferro fra l'una e l'altra; si interrompe da
+ *  sola agli incroci e davanti agli edifici che arrivano sul filo della strada. */
+export interface SceneFence extends Band { kind: FenceKind; lots?: boolean }
+
+/** Piante nei giardini lungo la via: una ogni `every` m a distanza `offset` [min, max] dall'asse, tipi a rotazione. */
+export interface ScenePlantRow { side: number; offset: [number, number]; from: number; to: number; every: number; kinds: Tree["kind"][] }
 export interface SceneArea extends Band { kind: "scrub" | "grass"; depth: number }
 
 /** Piazza pedonale: lastre di pietra, palazzi intorno, dehors dei bar lungo i lati lunghi. */
@@ -62,7 +67,8 @@ export interface Scene {
   plants?: { kind: Tree["kind"]; side: number; offset: number; at: number }[];
   plaza?: ScenePlaza;
   /** Edifici lungo un tratto della via (centroide entro `within` m dall'asse, sul lato dato). */
-  frontage?: { side: number; from: number; to: number; within: number; colors: string[]; height?: [number, number]; shutters?: number; plinth?: boolean }[];
+  frontage?: { side: number; from: number; to: number; within: number; colors: string[]; height?: [number, number]; shutters?: number; plinth?: boolean; villas?: number }[];
+  plantRows?: ScenePlantRow[];
   /** File di arredo lungo la via: un oggetto ogni `every` m tra `from` e `to` (lato, distanza dall'asse). */
   /** `toFacade`: l'oggetto va sulla facciata più vicina sul lato (lampioni a muro); `offset` è la distanza massima. */
   rows?: { k: SceneItemKind; side: number; offset: number; from: number; to: number; every: number; facing?: "road" | "away" | "along"; toFacade?: boolean }[];
@@ -275,6 +281,45 @@ export const SCENES: Scene[] = [
     ],
   },
   ...viaRoma(),
+  {
+    id: "viale-dalla-chiesa",
+    source: "Google Street View (2023–2025): 12 panorami ogni 60–120 m, viste in avanti e sui due lati",
+    // Way OSM 628145167 (990 m, doppio senso): progressive da ovest (verso la Praiola) a est (dove continua in Via
+    // Roma). Lato +1 = sud-est, lato -1 = nord-ovest. Fino a ~800 m è un viale di ville: muri di cinta intonacati
+    // con cancellate e cancelli in ferro, siepi, palme, oleandri e pini nei giardini, case di 1–2 piani spesso col
+    // tetto in tegole. Linea gialla continua sul bordo sud-est, marciapiede largo da quel lato (in cemento, poi in
+    // mattoncini rosati vicino al vivaio), stretto dall'altro; pali della luce alti a sud-est. Negli ultimi ~200 m
+    // palazzine di 3–4 piani bianche, azzurre e crema, auto in sosta sui due lati e strisce blu a nord-ovest.
+    roadId: 628145167,
+    look: {
+      width: 8,
+      noCenterLine: true,
+      sidewalkRanges: [
+        { side: 1, from: 0, to: 420, width: 2.0, style: "cemento" },
+        { side: 1, from: 420, to: 800, width: 2.0, style: "rosa" },
+        { side: 1, from: 800, to: 1000, width: 2.0, style: "cemento" },
+        { side: -1, from: 0, to: 1000, width: 1.4, style: "cemento" },
+      ],
+      markings: { yellow: 1, blue: { side: -1, from: 800, to: 1000 } },
+      poles: [{ side: 1, every: 34, from: 10, to: 990, kind: "pole" }],
+      parking: { side: 0, from: 20, to: 985, density: 0.45, inset: 0.7 },
+    },
+    buildings: [],
+    frontage: [
+      { side: -1, from: 0, to: 800, within: 35, colors: ["#efe9de", "#e8c3ad", "#ecdcb8", "#f4f1ea", "#e3b39b", "#dcc6a0"], height: [3.4, 6.6], shutters: 1, villas: 0.55 },
+      { side: 1, from: 0, to: 800, within: 35, colors: ["#efe9de", "#e8c3ad", "#ecdcb8", "#f4f1ea", "#e3b39b", "#dcc6a0"], height: [3.4, 6.6], shutters: 1, villas: 0.55 },
+      { side: -1, from: 800, to: 1000, within: 12, colors: ["#f2efe8", "#b9cde6", "#ecdcb8", "#f4f1ea", "#e9d6b9"], height: [9.6, 13.2], shutters: 3 },
+      { side: 1, from: 800, to: 1000, within: 12, colors: ["#f2efe8", "#b9cde6", "#ecdcb8", "#f4f1ea", "#e9d6b9"], height: [9.6, 13.2], shutters: 3 },
+    ],
+    fences: [
+      { kind: "muro-cancellata", side: 1, offset: 6.3, from: 0, to: 790, lots: true },
+      { kind: "muro-cancellata", side: -1, offset: 5.7, from: 0, to: 790, lots: true },
+    ],
+    plantRows: [
+      { side: -1, offset: [8, 13], from: 5, to: 790, every: 7, kinds: ["palm", "bush", "tree", "bush", "pine", "palm", "bush"] },
+      { side: 1, offset: [9, 14], from: 9, to: 790, every: 7, kinds: ["bush", "palm", "bush", "tree", "palm", "bush", "pine"] },
+    ],
+  },
 ];
 
 /**

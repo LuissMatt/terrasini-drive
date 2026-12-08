@@ -815,7 +815,48 @@ for (const sc of SCENES) {
       roads.push({ id: -road.id, kind: "track", width: 3.2, drivable: false, points: [pts[pts.length - 1]!, roundPt(at(total + sc.trackAfterEnd))] });
     }
     // recinzioni infittite ogni ~3 m: seguono il terreno tratto per tratto
-    for (const f of sc.fences ?? []) sceneFences.push({ kind: f.kind, points: densify(parallel(f.from, f.to, f.side, f.offset), 3).map(roundPt) });
+    // edifici vicini alla via (per le recinzioni automatiche e le piante)
+    const nearB = buildings.filter((b) => b.outline.some((v) => road.points.some((q, i) => i > 0 && distToSeg(v, road.points[i - 1]!, q) < 40)));
+    const blocked = (p: Vec2, margin: number) =>
+      roads.some((o) => o !== road && (o.drivable || o.kind === "pedestrian") && o.points.some((_, i) => i > 0 && distToSeg(p, o.points[i - 1]!, o.points[i]!) < o.width / 2 + margin)) ||
+      nearB.some((b) => pointInRing(p, b.outline) || b.outline.some((v, i) => distToSeg(p, v, b.outline[(i + 1) % b.outline.length]!) < 0.8));
+    let gates = 0;
+    for (const f of sc.fences ?? []) {
+      if (!f.lots) { sceneFences.push({ kind: f.kind, points: densify(parallel(f.from, f.to, f.side, f.offset), 3).map(roundPt) }); continue; }
+      // a passi di 1 m: tratti liberi (niente strade laterali, niente edifici sul filo), poi lotti e cancelli
+      const line = densify(parallel(f.from, f.to, f.side, f.offset), 1);
+      const runs: Vec2[][] = [];
+      let cur: Vec2[] = [];
+      for (const p of line) {
+        if (blocked(p, 2.5)) { if (cur.length) runs.push(cur); cur = []; } else cur.push(p);
+      }
+      if (cur.length) runs.push(cur);
+      for (const run of runs) {
+        let i = 0, lot = 0;
+        while (i < run.length - 3) {
+          const len = 12 + Math.floor(rand01(Math.round(run[i]![0] * 7 + run[i]![1] * 13), 31) * 11);
+          const end = Math.min(run.length - 1, i + len);
+          if (end - i >= 3) sceneFences.push({ kind: f.kind, points: densify(run.slice(i, end + 1), 3).map(roundPt) });
+          const g0 = end, g1 = Math.min(run.length - 1, end + 4);
+          if (g1 - g0 >= 3 && g1 < run.length - 1) { sceneFences.push({ kind: "cancello-ferro", points: [roundPt(run[g0]!), roundPt(run[g1]!)] }); gates++; }
+          i = g1;
+          lot++;
+        }
+      }
+    }
+    if (gates) parts.push(`cancelli ${gates}`);
+    // piante dei giardini
+    for (const pr of sc.plantRows ?? []) {
+      let k = 0;
+      for (let s = pr.from; s <= pr.to; s += pr.every, k++) {
+        const h = rand01(Math.round(s * 10) + pr.side * 7919, 41);
+        const off = pr.offset[0] + h * (pr.offset[1] - pr.offset[0]);
+        const q = parallel(s - 0.5, s + 0.5, pr.side, off);
+        const p: Vec2 = roundPt([(q[0]![0] + q[1]![0]) / 2, (q[0]![1] + q[1]![1]) / 2]);
+        if (blocked(p, 3)) continue;
+        scenePlants.push({ p, kind: pr.kinds[k % pr.kinds.length]!, osm: false });
+      }
+    }
     for (const a of sc.areas ?? []) {
       const inner = parallel(a.from, a.to, a.side, a.offset), outer = parallel(a.from, a.to, a.side, a.offset + a.depth);
       areas.push({ id: -road.id, kind: a.kind, outline: orient([...inner, ...outer.reverse()], true) });
@@ -843,6 +884,8 @@ for (const sc of SCENES) {
         if (fr.height) b.height = r1(fr.height[0] + rand01(b.id, 24) * (fr.height[1] - fr.height[0]));
         if (fr.shutters !== undefined) b.shutters = fr.shutters;
         if (fr.plinth) b.plinth = true;
+        // ville col tetto a padiglione in tegole, per una parte delle case
+        if (fr.villas && rand01(b.id, 27) < fr.villas) { b.style = "villa"; b.roof = pick(["#b8583a", "#a84f35", "#c2653f"], b.id, 28); }
         b.part = 1;
         fronted++;
       }

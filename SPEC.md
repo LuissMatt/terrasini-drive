@@ -286,6 +286,12 @@ CC0 o dell'autore.
   negli stalli bianchi sul lato sud, marciapiedi in cotto, lanterne su mensola attaccate alle facciate e case
   senza negozi al piano terra. Tra la piazza e il Corso, sul lato sud, c'è il vecchio edificio in pietra senza
   intonaco (stile `antico`). Nelle vie a senso unico il traffico ora sta al centro della carreggiata.
+- ✅ Viale Carlo Alberto Dalla Chiesa (way 628145167, 990 m), da 12 panorami di Street View. Per circa 800 m è un
+  viale di ville: muri di cinta intonacati con cancellate e cancelli in ferro, divisi per proprietà e interrotti da
+  soli agli incroci e davanti alle case sul filo della strada. Nei giardini ci sono palme, oleandri e pini, e più
+  di metà delle case ha il tetto in tegole. La strada ha una linea gialla e il marciapiede largo a sud-est (in
+  mattoncini rosati vicino al vivaio), con i pali alti. Negli ultimi 200 m ci sono palazzine di 3–4 piani e
+  strisce blu.
 
 ---
 

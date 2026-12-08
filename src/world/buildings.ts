@@ -282,6 +282,9 @@ function alongLine(pts: Vec2[], step: number): { p: Vec2; d: Vec2 }[] {
   return out;
 }
 
+/** Intonaci dei muri di cinta delle ville. */
+const VILLA_WALLS = ["#ece4d4", "#e3b9a0", "#efe9de", "#dcc39a", "#e8cfb0", "#d9a58c", "#f2ede2"].map((c) => new THREE.Color(c));
+
 const FENCE_COLORS = {
   white: new THREE.Color("#ece8de"),
   cap: new THREE.Color("#d9d4c8"),
@@ -363,6 +366,25 @@ function buildFences(fb: FB, fences: Fence[], ground: (x: number, z: number) => 
           const mid: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], d: Vec2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
           const y = (ground(a[0], a[1]) + ground(b[0], b[1])) / 2;
           for (const h of [0.45, 0.85, 1.2]) boxQuads(fb, mid, d, L, 0.015, y + h, y + h + 0.015, C.iron, 1, seed);
+        }
+        break;
+      }
+      case "muro-cancellata": {
+        // un colore d'intonaco per proprietà (ogni recinzione è un lotto)
+        const k = VILLA_WALLS[seed % VILLA_WALLS.length]!;
+        thickWall(fb, pts, 0.28, 0.85, ground, k, 1, seed, C.cap);
+        panel(fb, pts, 0.85, 0.95, ground, C.iron, K_BARS, seed + 1);
+        for (const { p, d } of alongLine(pts, 3.4)) boxQuads(fb, p, d, 0.42, 0.42, ground(p[0], p[1]) - 0.3, ground(p[0], p[1]) + 1.95, k, 1, seed);
+        break;
+      }
+      case "cancello-ferro": {
+        thickWall(fb, pts, 0.2, 0.08, ground, C.cap, 1, seed);
+        panel(fb, pts, 0.08, 1.75, ground, C.iron, K_BARS, seed + 2);
+        const k = VILLA_WALLS[seed % VILLA_WALLS.length]!;
+        for (const p of [pts[0]!, pts[pts.length - 1]!]) {
+          const d: Vec2 = [pts[pts.length - 1]![0] - pts[0]![0], pts[pts.length - 1]![1] - pts[0]![1]];
+          const L = Math.hypot(d[0], d[1]) || 1;
+          boxQuads(fb, p, [d[0] / L, d[1] / L], 0.5, 0.5, ground(p[0], p[1]) - 0.3, ground(p[0], p[1]) + 2.15, k, 1, seed);
         }
         break;
       }

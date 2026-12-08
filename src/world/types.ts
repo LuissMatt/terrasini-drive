@@ -50,7 +50,9 @@ export type FenceKind =
   | "paletti" // pali di un cancello aperto (fine dell'asfalto)
   | "ringhiera-tubolare" // ringhiera bianca a tubi (passeggiata a mare)
   | "rete-paletti" // paletti di legno con fili (campi)
-  | "muro-rivestito"; // muretto con rivestimento in piastrelle e copertina in cotto
+  | "muro-rivestito" // muretto con rivestimento in piastrelle e copertina in cotto
+  | "muro-cancellata" // muretto intonacato con pilastri e cancellata in ferro nero (ville)
+  | "cancello-ferro"; // cancello carraio in ferro tra due pilastri
 
 export interface Fence {
   kind: FenceKind;
