@@ -101,7 +101,7 @@ export class ChunkManager {
     const group = new THREE.Group();
     group.name = `chunk_${ref.key}`;
     const props = placeProps(data, this.loader.city.meta.chunkSize, this.opts.ground, this.opts.trees ?? [], this.opts.pois ?? []);
-    const details: Record<string, Spot[]> = { lamp: props.lamp, pole: props.pole, bush: props.bush, car: props.car, van: props.van, bin: props.bin, tree: props.tree, pine: props.pine, palm: props.palm };
+    const details: Record<string, Spot[]> = { lamp: props.lamp, pole: props.pole, bush: props.bush, umbrella: props.umbrella, planter: props.planter, table: props.table, palmpot: props.palmpot, lamppost: props.lamppost, car: props.car, van: props.van, bin: props.bin, tree: props.tree, pine: props.pine, palm: props.palm };
     const built = buildBuildingsGeometry(data.buildings, this.opts.ground, props.wires, data.roads, data.fences);
     if (built) {
       details.balcony = built.balconies;
@@ -111,7 +111,7 @@ export class ChunkManager {
       m.castShadow = m.receiveShadow = this.opts.shadows;
       group.add(m);
     }
-    const rg = buildRoadsGeometry(data.roads, this.opts.ground, data.buildings);
+    const rg = buildRoadsGeometry(data.roads, this.opts.ground, data.buildings, data.plazas);
     if (rg) {
       const m = new THREE.Mesh(rg, this.roadMaterial);
       m.name = "roads";

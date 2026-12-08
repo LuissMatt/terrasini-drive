@@ -472,6 +472,138 @@ function buildHipRoof(fb: FB, b: Building, y: number, k: THREE.Color, wall: THRE
   }
 }
 
+// Chiesa (stile "chiesa"): superfici disegnate nello shader con tipi 8 (facciata), 9 (fusto del campanile), 10 (cella campanaria).
+const K_FACADE = 8, K_TOWER = 9, K_BELFRY = 10;
+
+/**
+ * Chiesa madre barocca: facciata in pietra a due ordini con timpano, due campanili ai lati
+ * (fusto con orologio, cella campanaria ad archi, cupolino) e navata con tetto a capanna.
+ * La facciata sta sul lato della sagoma che guarda verso `front`.
+ */
+function buildChurch(fb: FB, b: Building, g: number, y0: number, stone: THREE.Color, roofC: THREE.Color): void {
+  const f = b.front ?? [0, -1];
+  const ring = b.outline, N = ring.length;
+  const seed = Math.abs(b.id) % 1009;
+  // lato della facciata: quello con la normale più vicina a `front`
+  let fi = 0, fbest = -2;
+  for (let i = 0; i < N; i++) {
+    const a = ring[i]!, c = ring[(i + 1) % N]!, l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
+    const d = ((c[1] - a[1]) / l) * f[0] + (-(c[0] - a[0]) / l) * f[1];
+    if (d > fbest) { fbest = d; fi = i; }
+  }
+  const A = ring[fi]!, B = ring[(fi + 1) % N]!;
+  const W = Math.hypot(B[0] - A[0], B[1] - A[1]);
+  const t: Vec2 = [(B[0] - A[0]) / W, (B[1] - A[1]) / W];
+  const n: Vec2 = [t[1], -t[0]]; // verso la piazza
+  /** Punto: s lungo la facciata da A, d in avanti (verso la piazza; negativo = dentro). */
+  const P = (s: number, d: number): Vec2 => [A[0] + t[0] * s + n[0] * d, A[1] + t[1] * s + n[1] * d];
+  const NV = V3(n[0], 0, n[1]);
+  const light = stone.clone().lerp(WHITE, 0.18);
+  const shade = stone.clone().multiplyScalar(0.75);
+  const darkStone = stone.clone().multiplyScalar(0.88);
+  /** Parallelepipedo: s in [s0,s1], d in [d0,d1], quote assolute; `kind` sulle pareti, tag dal suolo. */
+  const box = (s0: number, s1: number, d0: number, d1: number, ya: number, yb: number, k: THREE.Color, kind = 1, base = g): void => {
+    const c = [P(s0, d1), P(s1, d1), P(s1, d0), P(s0, d0)];
+    const ns = [NV, V3(t[0], 0, t[1]), NV.clone().negate(), V3(-t[0], 0, -t[1])];
+    const tag: [number, number] = [base, yb];
+    for (let i = 0; i < 4; i++) wallQuad(fb, c[i]!, c[(i + 1) % 4]!, ya, yb, ns[i]!, k, tag, kind, seed);
+    fb.quad(V3(c[0]![0], yb, c[0]![1]), V3(c[1]![0], yb, c[1]![1]), V3(c[2]![0], yb, c[2]![1]), V3(c[3]![0], yb, c[3]![1]), UP, [k, k, k, k], tag, [0, 0, 0, 0], 1, seed, 1);
+    fb.quad(V3(c[0]![0], ya, c[0]![1]), V3(c[1]![0], ya, c[1]![1]), V3(c[2]![0], ya, c[2]![1]), V3(c[3]![0], ya, c[3]![1]), DOWN, [shade, shade, shade, shade], tag, [0, 0, 0, 0], 1, seed, 1);
+  };
+  /** Cupolino a spicchi (piramide schiacciata a 8 lati) centrato in (s, d). */
+  const dome = (s: number, d: number, r: number, ya: number, yb: number, k: THREE.Color): void => {
+    const c = P(s, d), top = V3(c[0], yb, c[1]);
+    for (let i = 0; i < 8; i++) {
+      const a0 = (i / 8) * Math.PI * 2, a1 = ((i + 1) / 8) * Math.PI * 2;
+      const p0 = V3(c[0] + Math.cos(a0) * r, ya, c[1] + Math.sin(a0) * r), p1 = V3(c[0] + Math.cos(a1) * r, ya, c[1] + Math.sin(a1) * r);
+      const mid = V3((p0.x + p1.x) / 2 - c[0], 0, (p0.z + p1.z) / 2 - c[1]).normalize();
+      const nn = mid.multiplyScalar(yb - ya).setY(r).normalize();
+      fb.quad(p0, p1, top, top, nn, [k, k, k, k], [ya, yb], [0, 0, 0, 0], 1, seed, 1);
+    }
+  };
+
+  // proporzioni (dalle foto): campanili larghi ~1/5 della facciata
+  const T = Math.min(5.4, W * 0.19);
+  const H1 = 11, H2 = 17.5, HP = 21.5, HT = H2 + 0.8, HB = HT + 7.6;
+  const sL = T, sR = W - T, mid = W / 2;
+  // sagoma intera fino alla gronda della navata, lisce (fianchi e retro)
+  let depth = 0;
+  for (const p of ring) depth = Math.max(depth, -((p[0] - A[0]) * n[0] + (p[1] - A[1]) * n[1]));
+  for (let i = 0; i < N; i++) {
+    if (i === fi) continue;
+    const a = ring[i]!, c = ring[(i + 1) % N]!, l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
+    const nn = V3((c[1] - a[1]) / l, 0, -(c[0] - a[0]) / l);
+    const dk = stone.clone().multiplyScalar(0.62);
+    fb.quad(V3(a[0], y0, a[1]), V3(c[0], y0, c[1]), V3(c[0], g + 1.2, c[1]), V3(a[0], g + 1.2, a[1]), nn, [dk, dk, stone, stone], [g, g + b.height], [0, l, l, 0], l, seed, K_STONE);
+    wallQuad(fb, a, c, g + 1.2, g + b.height, nn, stone, [g, g + b.height], 1, seed);
+  }
+  // tetto a capanna della navata (dietro la facciata), colmo lungo la profondità
+  {
+    const ye = g + b.height, yr = ye + Math.min(5, (sR - sL) * 0.28);
+    const e0 = P(sL - 0.3, -1), e1 = P(sR + 0.3, -1), e2 = P(sR + 0.3, -depth - 0.3), e3 = P(sL - 0.3, -depth - 0.3);
+    const r0 = P(mid, -1), r1 = P(mid, -depth - 0.3);
+    const Vv = (p: Vec2, y: number) => V3(p[0], y, p[1]);
+    const up = (a: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3) => { const v = new THREE.Vector3().subVectors(c, a).cross(new THREE.Vector3().subVectors(d, a)).normalize(); return v.y < 0 ? v.negate() : v; };
+    const tag: [number, number] = [ye, yr];
+    const q1 = [Vv(e0, ye), Vv(e3, ye), Vv(r1, yr), Vv(r0, yr)] as const;
+    fb.quad(q1[0], q1[1], q1[2], q1[3], up(q1[0], q1[1], q1[2]), [roofC, roofC, roofC, roofC], tag, [0, 0, 0, 0], 1, seed, 1);
+    const q2 = [Vv(e1, ye), Vv(e2, ye), Vv(r1, yr), Vv(r0, yr)] as const;
+    fb.quad(q2[0], q2[1], q2[2], q2[3], up(q2[0], q2[1], q2[2]), [roofC, roofC, roofC, roofC], tag, [0, 0, 0, 0], 1, seed, 1);
+    const back = NV.clone().negate();
+    fb.quad(Vv(e3, ye), Vv(e2, ye), Vv(r1, yr), Vv(r1, yr), back, [stone, stone, stone, stone], tag, [0, 0, 0, 0], 1, seed, 1);
+  }
+  // corpo centrale della facciata: due ordini (porta, finestre, nicchia con la statua)
+  box(sL, sR, -1.2, 0, y0, g + H2, stone, K_FACADE);
+  // timpano triangolare con cornice
+  {
+    const a = P(sL - 0.2, 0.35), c = P(sR + 0.2, 0.35), m = P(mid, 0.35), ab = P(sL - 0.2, -1.2), cb = P(sR + 0.2, -1.2), mb = P(mid, -1.2);
+    const ya = g + H2 + 0.8, yt = g + HP;
+    fb.quad(V3(a[0], ya, a[1]), V3(c[0], ya, c[1]), V3(m[0], yt, m[1]), V3(m[0], yt, m[1]), NV, [stone, stone, light, light], [g, yt], [0, 0, 0, 0], 1, seed, 1);
+    const slope = (p: Vec2, pb: Vec2) => {
+      const v = new THREE.Vector3(m[0] - p[0], yt - ya, m[1] - p[1]).cross(new THREE.Vector3(pb[0] - p[0], 0, pb[1] - p[1])).normalize();
+      if (v.y < 0) v.negate();
+      fb.quad(V3(p[0], ya, p[1]), V3(m[0], yt, m[1]), V3(mb[0], yt, mb[1]), V3(pb[0], ya, pb[1]), v, [light, light, light, light], [g, yt], [0, 0, 0, 0], 1, seed, 1);
+    };
+    slope(a, ab); slope(c, cb);
+    // croce in ferro sul colmo
+    const cr = P(mid, -0.4);
+    boxQuads(fb, cr, t, 0.14, 0.14, yt, yt + 2.6, FENCE_COLORS.iron, 1, seed);
+    const cc = P(mid, -0.4);
+    boxQuads(fb, cc, t, 1.3, 0.12, yt + 1.7, yt + 1.86, FENCE_COLORS.iron, 1, seed);
+  }
+  // trabeazioni: sopra il primo ordine e sotto il timpano, sporgenti, su tutta la larghezza
+  box(-0.3, W + 0.3, -1.2, 0.55, g + H1, g + H1 + 0.9, light);
+  box(sL - 0.3, sR + 0.3, -1.2, 0.5, g + H2, g + H2 + 0.8, light);
+  // colonne e lesene: due coppie ai lati della porta (primo ordine), lesene più sottili sopra
+  for (const off of [-4.4, -2.7, 2.7, 4.4]) {
+    box(mid + off - 0.38, mid + off + 0.38, -0.2, 0.75, g + 0.9, g + H1, light);
+    box(mid + off - 0.55, mid + off + 0.55, -0.2, 0.9, y0, g + 0.9, darkStone); // plinto
+    box(mid + off - 0.3, mid + off + 0.3, -0.2, 0.4, g + H1 + 0.9, g + H2, light);
+  }
+  // statue sugli acroteri ai lati del timpano
+  for (const s of [sL + 0.6, sR - 0.6]) box(s - 0.3, s + 0.3, -0.6, -0.1, g + H2 + 0.8, g + H2 + 2.6, light);
+  // gradini davanti alla porta
+  for (let k = 0; k < 3; k++) box(mid - 5 - k * 0.4, mid + 5 + k * 0.4, 0, 1.5 - k * 0.45, y0, g + 0.15 + (2 - k) * 0.17 - 0.2, light);
+  // campanili
+  for (const [s0, s1] of [[0, T], [W - T, W]] as const) {
+    const sc = (s0 + s1) / 2;
+    box(s0, s1, -T, 0.35, y0, g + H1, stone, K_TOWER);
+    box(s0, s1, -T, 0.35, g + H1 + 0.9, g + H2, stone, K_TOWER);
+    box(s0 - 0.25, s1 + 0.25, -T - 0.25, 0.6, g + H2, g + HT, light);
+    const i = T * 0.12;
+    box(s0 + i, s1 - i, -T + i, 0.35 - i, g + HT, g + HB, stone, K_BELFRY, g + HT);
+    box(s0 + i - 0.2, s1 - i + 0.2, -T + i - 0.2, 0.35 - i + 0.2, g + HB, g + HB + 0.6, light);
+    // vasi agli angoli della cella, tamburo e cupolino con lanterna
+    const dc = (-T + 0.35) / 2;
+    box(sc - T * 0.3, sc + T * 0.3, dc - T * 0.3, dc + T * 0.3, g + HB + 0.6, g + HB + 1.6, stone);
+    dome(sc, dc, T * 0.4, g + HB + 1.6, g + HB + 4.4, stone);
+    box(sc - 0.35, sc + 0.35, dc - 0.35, dc + 0.35, g + HB + 4.2, g + HB + 5.2, light);
+    dome(sc, dc, 0.45, g + HB + 5.2, g + HB + 6.2, stone);
+    for (const [a, c] of [[s0 + i, -T + i], [s1 - i, -T + i], [s0 + i, 0.35 - i], [s1 - i, 0.35 - i]] as const)
+      box(a - 0.2, a + 0.2, c - 0.2, c + 0.2, g + HB + 0.6, g + HB + 1.5, light);
+  }
+}
+
 /** Numero pseudo-casuale deterministico da un intero. */
 function rnd(seed: number): () => number {
   let s = (seed % 2147483646) + 1;
@@ -519,6 +651,7 @@ export function buildBuildingsGeometry(
     const g = hi, y0 = lo - 0.4;
     if (b.style === "loggia") { buildLoggia(fb, b, g, y0, base, roofC); continue; }
     if (b.style === "scheletro") { buildSkeleton(fb, b, g, y0, base); continue; }
+    if (b.style === "chiesa") { buildChurch(fb, b, g, y0, base, roofC); continue; }
     const rustico = b.style === "rustico";
     if (b.style === "villa") buildHipRoof(fb, b, g + b.height, color(b.roof), base);
     const big = b.height >= 5;
@@ -545,7 +678,9 @@ export function buildBuildingsGeometry(
         const pieces = len < 12 || b.part ? 1 : Math.max(1, Math.round(len / houseW));
         const L = len / pieces;
         for (let k = 0; k < pieces; k++, segIdx++) {
-          const seed = (Math.abs(b.id) * 7 + segIdx * 97) % 1009;
+          let seed = (Math.abs(b.id) * 7 + segIdx * 97) % 1009;
+          // persiane forzate (scene): il primo seme vicino che nello shader dà lo stile voluto
+          if (b.shutters !== undefined) for (let tries = 0; tries < 200 && Math.floor(ihash(seed, 0, 0) * 5) !== b.shutters; tries++) seed = (seed + 1) % 1009;
           const s0 = k * L, s1 = (k + 1) * L;
           const p0: Vec2 = [a[0] + tx * s0, a[1] + tz * s0], p1: Vec2 = [a[0] + tx * s1, a[1] + tz * s1];
           // colore della casa: il primo tratto tiene quello dell'edificio, gli altri cambiano
@@ -812,12 +947,61 @@ float slats(float y, float period, float wy) {
         joint *= 1.0 - smoothstep(0.2, 0.5, max(qw.x, qw.y));
         vec3 st = c * (0.82 + 0.3 * n_hash(floor(q) + seed)) * (0.9 + 0.15 * vnoise(p * 3.0));
         c = mix(st, st * 0.62, joint);
-      } else {
+      } else if (kind < 7.5) {
         // lamiera ondulata o grecata: costole verticali
         float r = 0.5 + 0.5 * sin(u * 6.2831 / 0.15);
         float far = smoothstep(0.03, 0.08, wu);
         c *= mix(0.78 + 0.3 * r, 0.93, far);
         c *= 0.9 + 0.15 * fbm2(vec2(u * 0.5, y * 3.0));
+      } else {
+        // chiesa: conci di pietra a filari, poi porta, finestre, nicchia, orologio e archi della cella campanaria
+        float uc = u - L * 0.5;
+        float course = band(-0.02, 0.02, fract(y / 0.48) - 0.5, wy * 2.0) * (1.0 - smoothstep(0.03, 0.1, wy));
+        c *= 1.0 - 0.1 * course;
+        vec3 dark = srgb(vec3(0.10, 0.09, 0.08));
+        if (kind < 8.5) {
+          // facciata: portone in legno con cornice e timpanino, due finestrelle in alto, nicchia ad arco con statua
+          float frame = rect(uc, 1.75, y, 0.0, 6.1, wu, wy);
+          c = mix(c, c * 1.12, frame);
+          float door = rect(uc, 1.3, y, 0.0, 5.5, wu, wy);
+          vec3 wood = srgb(vec3(0.24, 0.16, 0.10)) * (0.85 + 0.2 * step(0.5, fract(uc / 0.65 + 0.5)));
+          c = mix(c, wood, door);
+          c = mix(c, c * 0.8, rect(uc, 2.2, y, 6.3, 6.55, wu, wy));
+          for (int i = 0; i < 2; i++) {
+            float wx = (i == 0 ? -1.0 : 1.0) * L * 0.31;
+            c = mix(c, dark, rect(uc - wx, 0.55, y, 8.2, 9.3, wu, wy) * near1);
+          }
+          float nr = 0.75, ny = 15.2;
+          float niche = max(rect(uc, nr, y, 12.4, ny, wu, wy), (1.0 - smoothstep(nr - wu, nr + wu, length(vec2(uc, y - ny)))) * step(ny, y));
+          vec3 inN = c * 0.45;
+          float statue = max(rect(uc, 0.28, y, 12.5, 15.1, wu, wy), 1.0 - smoothstep(0.2, 0.22, length(vec2(uc, y - 15.35))));
+          inN = mix(inN, c * 1.1, statue);
+          c = mix(c, inN, niche * near1);
+        } else if (kind < 9.5) {
+          // fusto del campanile: finestrella ad arco in basso, orologio in alto
+          float win = max(rect(uc, 0.4, y, 7.0, 8.4, wu, wy), (1.0 - smoothstep(0.4 - wu, 0.4 + wu, length(vec2(uc, y - 8.4)))) * step(8.4, y));
+          c = mix(c, dark, win * near1);
+          vec2 q = vec2(uc, y - 15.3);
+          float r = length(q);
+          float face = 1.0 - smoothstep(0.85 - wu, 0.85 + wu, r);
+          vec3 cf = mix(srgb(vec3(0.86, 0.9, 0.78)), srgb(vec3(0.28, 0.42, 0.3)), smoothstep(0.62, 0.68, r));
+          float ang = atan(q.x, q.y);
+          float hand = max(step(abs(q.x), 0.05) * step(0.0, q.y) * step(q.y, 0.6), step(abs(q.y + q.x * 0.3), 0.05) * step(0.0, q.x) * step(q.x, 0.45));
+          cf = mix(cf, dark, hand);
+          c = mix(c, cf, face);
+          if (uNight > 0.01) totalEmissiveRadiance += vec3(0.6, 1.0, 0.5) * 0.6 * face * uNight;
+        } else {
+          // cella campanaria: grande arco aperto con la campana in ombra
+          float hx = L * 0.3, atop = 6.0, sp = atop - hx;
+          float arch = max(rect(uc, hx, y, 1.0, sp, wu, wy), (1.0 - smoothstep(hx - wu, hx + wu, length(vec2(uc, y - sp)))) * step(sp, y));
+          vec3 inside = dark;
+          float bell = (1.0 - smoothstep(0.6, 0.65, length(vec2(uc * 1.1, y - 4.0)))) * step(3.3, y);
+          inside = mix(inside, srgb(vec3(0.35, 0.27, 0.14)), bell);
+          c = mix(c, inside, arch);
+          if (uNight > 0.01) totalEmissiveRadiance += vec3(1.0, 0.7, 0.35) * 0.9 * arch * (1.0 - bell) * uNight;
+        }
+        // di notte la facciata è illuminata dai fari, più forte in basso
+        if (uNight > 0.01) totalEmissiveRadiance += c * vec3(1.0, 0.78, 0.5) * (0.55 + 0.35 * (1.0 - smoothstep(0.0, 22.0, y))) * uNight;
       }
     } else if (kind != 1.0 && y > -0.5 && top > 2.5 && dist < ${D1}) {
       // campate dall'atlas: una per colonna e per piano, larga ${ATLAS.bayWidth} m, centrata nella colonna

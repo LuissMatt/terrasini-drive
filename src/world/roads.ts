@@ -1,7 +1,8 @@
+import earcut from "earcut";
 import * as THREE from "three";
 import { NOISE_GLSL } from "./noise";
 import { ROAD_LAYER } from "./palette";
-import type { Building, Road, Vec2 } from "./types";
+import type { Building, Ring, Road, Vec2 } from "./types";
 
 /**
  * Strade: nastri sul terreno con un solo materiale procedurale (una draw call per chunk).
@@ -19,6 +20,8 @@ export const SURF = {
   asphaltLine: 6,
   /** Marciapiede in lastre di cemento (periferia, vie ricostruite dalle foto). */
   concrete: 7,
+  /** Lastre di pietra chiara (piazze e vie pedonali ricostruite dalle foto). */
+  slabs: 8,
 } as const;
 
 /** Centro storico: entro questo raggio da Piazza Duomo (origine) le vie strette sono in basolato. */
@@ -159,10 +162,33 @@ class RoadMeshBuilder {
 /** Tutte le strade di un chunk, con marciapiedi e cordoli, in una sola geometria. */
 export function buildRoadsGeometry(
   roads: Road[], ground: (x: number, z: number) => number = () => 0, buildings: Building[] = [],
+  plazas: { outline: Ring; axis: Vec2 }[] = [],
 ): THREE.BufferGeometry | null {
-  if (!roads.length) return null;
+  if (!roads.length && !plazas.length) return null;
   const mb = new RoadMeshBuilder();
   const V = (p: Vec2, y: number) => new THREE.Vector3(p[0], ground(p[0], p[1]) + y, p[1]);
+
+  // piazze lastricate: triangoli suddivisi fino a lati di ~3 m, così il pavimento segue il terreno
+  for (const pl of plazas) {
+    const flat: number[] = [];
+    for (const p of pl.outline) flat.push(p[0], p[1]);
+    const idx = earcut(flat, undefined, 2);
+    const [ax, az] = pl.axis;
+    const A = (p: Vec2) => [p[0] * -az + p[1] * ax, p[0] * ax + p[1] * az, SURF.slabs, 50];
+    const emit = (a: Vec2, b: Vec2, c: Vec2, depth: number): void => {
+      const lab = Math.hypot(b[0] - a[0], b[1] - a[1]), lbc = Math.hypot(c[0] - b[0], c[1] - b[1]), lca = Math.hypot(a[0] - c[0], a[1] - c[1]);
+      const m = Math.max(lab, lbc, lca);
+      if (m > 3 && depth < 14) {
+        if (m === lab) { const q: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; emit(a, q, c, depth + 1); emit(q, b, c, depth + 1); }
+        else if (m === lbc) { const q: Vec2 = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2]; emit(a, b, q, depth + 1); emit(a, q, c, depth + 1); }
+        else { const q: Vec2 = [(c[0] + a[0]) / 2, (c[1] + a[1]) / 2]; emit(a, b, q, depth + 1); emit(q, b, c, depth + 1); }
+        return;
+      }
+      mb.tri(V(a, 0.15), V(b, 0.15), V(c, 0.15), [A(a), A(b), A(c)]);
+    };
+    const P = (i: number): Vec2 => [flat[i * 2]!, flat[i * 2 + 1]!];
+    for (let i = 0; i < idx.length; i += 3) emit(P(idx[i]!), P(idx[i + 1]!), P(idx[i + 2]!), 0);
+  }
 
   const near = new NearIndex(10);
   for (const b of buildings) {
@@ -181,7 +207,7 @@ export function buildRoadsGeometry(
     if (pts.length < 2) continue;
     // basolato e lastricato si disegnano come asfalto normale (la classificazione resta per marciapiedi e arredo)
     const kind = roadSurface(r);
-    const surf = kind === SURF.basolato || kind === SURF.paving ? SURF.asphalt : kind;
+    const surf = r.look?.stone ? SURF.slabs : kind === SURF.basolato || kind === SURF.paving ? SURF.asphalt : kind;
     const y = roadY(r);
     const hw = r.width / 2;
     const s: number[] = [0];
@@ -350,6 +376,13 @@ float stones(vec2 p, vec2 size, out vec2 id) {
     c = mix(srgb(vec3(0.48, 0.46, 0.42)), tile, st);
     float wu = fwidth(u) * 0.8 + 0.001;
     c = mix(srgb(vec3(0.85, 0.83, 0.78)) * (0.92 + 0.1 * grain), c, smoothstep(0.22 - wu, 0.22 + wu, u));
+  } else if (code > 7.5) {
+    // lastre di pietra chiara posate a file sfalsate (piazze): grandi, lisce, con qualche lastra più scura o lucida
+    float st = stones(vec2(v, u), vec2(0.95, 0.62), id);
+    float th = n_hash(id + 3.0);
+    vec3 slab = srgb(vec3(0.74, 0.71, 0.65)) * (0.92 + 0.1 * n_hash(id)) * (0.96 + 0.06 * grain) * (0.92 + 0.12 * blotch);
+    if (th > 0.93) slab *= 1.06; else if (th < 0.05) slab *= 0.88;
+    c = mix(srgb(vec3(0.60, 0.57, 0.52)), slab, st);
   } else if (code > 6.5) {
     // marciapiede in lastre di cemento: lastre grandi, giunti con erbacce, macchie; cordolo in pietra chiara
     float st = stones(vec2(v, u), vec2(1.2, 1.5), id);

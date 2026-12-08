@@ -31,20 +31,33 @@ export interface Band { side: number; offset: number; from: number; to: number }
 export interface SceneFence extends Band { kind: FenceKind }
 export interface SceneArea extends Band { kind: "scrub"; depth: number }
 
+/** Piazza pedonale: lastre di pietra, palazzi intorno, dehors dei bar lungo i lati lunghi. */
+export interface ScenePlaza {
+  /** Nome dell'area OSM place=square. */
+  area: string;
+  /** Strade (per id OSM) da pavimentare come la piazza. */
+  stoneRoads: number[];
+  /** Edifici che si affacciano sulla piazza (entro `within` m dal bordo): altezza, colori, persiane. */
+  frontage: { within: number; height: number; colors: string[]; shutters: number; except: Vec2[] };
+  /** Dehors lungo i lati più lunghi di `minEdge` m: profondità dalla facciata, passo degli ombrelloni. */
+  dehors: { minEdge: number; depth: number; every: number };
+}
+
 export interface Scene {
   id: string;
-  /** Nome della via OSM (deve esistere una sola way con questo nome). */
-  road: string;
   /** Da dove viene la ricostruzione. */
   source: string;
-  look: RoadLook;
+  /** Nome della via OSM (deve esistere una sola way guidabile con questo nome). */
+  road?: string;
+  look?: RoadLook;
   /** Prolungamento sterrato oltre la fine dell'asfalto (m). */
   trackAfterEnd?: number;
   buildings: SceneBuilding[];
-  fences: SceneFence[];
-  areas: SceneArea[];
-  /** Alberi e cespugli: posizione lungo la via (lato, distanza, progressiva). */
-  plants: { kind: Tree["kind"]; side: number; offset: number; at: number }[];
+  /** Recinzioni, lotti e piante: lungo `road`. */
+  fences?: SceneFence[];
+  areas?: SceneArea[];
+  plants?: { kind: Tree["kind"]; side: number; offset: number; at: number }[];
+  plaza?: ScenePlaza;
 }
 
 const WHITE = "#f1ede3";
@@ -133,5 +146,23 @@ export const SCENES: Scene[] = [
       // palma nel giardino della palazzina crema (ca4)
       { kind: "palm", side: -1, offset: 8.5, at: 150 },
     ],
+  },
+  {
+    id: "piazza-duomo",
+    source: "3 foto (Google Maps / Street View, 2023) fornite dall'autore: la piazza verso la chiesa, di giorno e di notte, e la vista dalla chiesa verso il mare",
+    // La piazza è un rettangolo lungo ~95 m e largo ~28 m che scende verso NNO. A SSE la chiude la facciata
+    // della Chiesa Madre (lato NO della sua sagoma OSM, 26 m), con due campanili. Ai lati ci sono palazzi
+    // color sabbia di 3 piani con bar al piano terra e i dehors: ombrelloni quadrati beige, fioriere nere,
+    // palme. In mezzo resta un passaggio libero lastricato.
+    buildings: [
+      { at: [[25.3, 67.3]], style: "chiesa", height: 15, color: "#d9b783", roof: TILES, front: [-0.423, -0.906] },
+    ],
+    plaza: {
+      area: "Piazza Duomo",
+      // il viale pedonale al centro della piazza e il tratto di strada davanti alla chiesa (in foto è lastricato)
+      stoneRoads: [737640973, 737640966, 570064617, 736910446],
+      frontage: { within: 4, height: 10.4, colors: ["#e9d8b2", "#e4cfa3", "#eedfbf", "#dfc79c", "#e8d3a8"], shutters: 1, except: [[25.3, 67.3]] },
+      dehors: { minEdge: 30, depth: 7.5, every: 4.6 },
+    },
   },
 ];

@@ -14,7 +14,7 @@ import { SCENES } from "../config/scenes.ts";
 import { densify, offsetLine } from "../src/world/roads.ts";
 import type { Place,
   Area, AreaKind, Building, BuildingKind, ChunkData, ChunkRef, CityData, Fence, GraphEdge, GraphNode,
-  Line, Poi, Ring, Road, RoadKind, Vec2,
+  Line, Poi, Ring, Road, RoadKind, SceneItem, Vec2,
   Tree,
 } from "../src/world/types.ts";
 import { chunkKey } from "../src/world/types.ts";
@@ -736,45 +736,36 @@ const splitStats = { blocks: 0, houses: 0, terrace: 0, skippedSingles: 0, skippe
 }
 
 // ───────────────────────────── Scene ricostruite a mano ─────────────────────────────
-// config/scenes.ts: vie ricostruite dalle foto. Stile e altezza degli edifici, aspetto della strada,
-// recinzioni, lotti incolti e piante. Gli edifici si trovano con un punto dentro la sagoma.
+// config/scenes.ts: vie e piazze ricostruite dalle foto. Stile e altezza degli edifici, aspetto della strada,
+// recinzioni, lotti incolti, piante, pavimentazione e dehors. Gli edifici si trovano con un punto dentro la sagoma.
 const sceneFences: Fence[] = [];
 const scenePlants: Tree[] = [];
+const scenePlazas: { outline: Ring; axis: Vec2 }[] = [];
+const sceneItems: SceneItem[] = [];
+/** Piazze delle scene: niente alberi decorativi a caso (l'arredo è quello delle foto). */
+const scenePlazaIds = new Set<number>();
 const sceneLog: string[] = [];
-for (const sc of SCENES) {
-  const matches = roads.filter((r) => r.name === sc.road && r.drivable);
-  if (matches.length !== 1) { sceneLog.push(`⚠ ${sc.id}: ${matches.length} vie "${sc.road}" (ne serve una)`); continue; }
-  const road = matches[0]!;
-  road.look = sc.look;
-  const pts = road.points;
-  const cum = [0];
-  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1]! + Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]));
-  const total = cum[cum.length - 1]!;
-  /** Punto alla progressiva s (prima dell'inizio e dopo la fine si prolunga in linea retta). */
-  const at = (s: number): Vec2 => {
-    let i = 1;
-    while (i < pts.length - 1 && cum[i]! < s) i++;
-    const a = pts[i - 1]!, b = pts[i]!;
-    const t = (s - cum[i - 1]!) / Math.max(1e-6, cum[i]! - cum[i - 1]!);
-    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-  };
-  const sub = (from: number, to: number): Vec2[] => {
-    const out: Vec2[] = [at(from)];
-    for (let i = 0; i < pts.length; i++) if (cum[i]! > from + 0.3 && cum[i]! < to - 0.3) out.push(pts[i]!);
-    out.push(at(to));
-    return out;
-  };
-  const parallel = (from: number, to: number, side: number, offset: number): Vec2[] =>
-    offsetLine(sub(from, to), side * offset).map(roundPt);
+const distToSeg = (p: Vec2, a: Vec2, b: Vec2): number => {
+  const dx = b[0] - a[0], dz = b[1] - a[1], L = dx * dx + dz * dz;
+  const t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / L)) : 0;
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dz);
+};
+const distToRing = (p: Vec2, r: Ring): number => {
+  let best = Infinity;
+  for (let i = 0; i < r.length; i++) best = Math.min(best, distToSeg(p, r[i]!, r[(i + 1) % r.length]!));
+  return best;
+};
+const findBuilding = (p: Vec2): Building | undefined =>
+  buildings.filter((x) => pointInRing(p, x.outline)).sort((x, y) => Math.abs(signedArea(x.outline)) - Math.abs(signedArea(y.outline)))[0];
 
-  if (sc.trackAfterEnd) {
-    roads.push({ id: -road.id, kind: "track", width: 3.2, drivable: false, points: [pts[pts.length - 1]!, roundPt(at(total + sc.trackAfterEnd))] });
-  }
+for (const sc of SCENES) {
+  const parts: string[] = [];
+  // edifici indicati uno per uno
   let hit = 0;
   const missing: string[] = [];
   for (const sb of sc.buildings) {
     for (const p of sb.at) {
-      const b = buildings.filter((x) => pointInRing(p, x.outline)).sort((x, y) => Math.abs(signedArea(x.outline)) - Math.abs(signedArea(y.outline)))[0];
+      const b = findBuilding(p);
       if (!b) { missing.push(`[${p.join(", ")}]`); continue; }
       hit++;
       if (sb.style) b.style = sb.style;
@@ -785,17 +776,115 @@ for (const sc of SCENES) {
       b.part = 1; // niente piani in più né colori diversi per tratto: l'edificio è già quello delle foto
     }
   }
-  // recinzioni infittite ogni ~3 m: seguono il terreno tratto per tratto
-  for (const f of sc.fences) sceneFences.push({ kind: f.kind, points: densify(parallel(f.from, f.to, f.side, f.offset), 3).map(roundPt) });
-  for (const a of sc.areas) {
-    const inner = parallel(a.from, a.to, a.side, a.offset), outer = parallel(a.from, a.to, a.side, a.offset + a.depth);
-    areas.push({ id: -road.id, kind: a.kind, outline: orient([...inner, ...outer.reverse()], true) });
+  parts.push(`edifici ${hit}/${sc.buildings.reduce((n, b) => n + b.at.length, 0)}`);
+
+  if (sc.road) {
+    const matches = roads.filter((r) => r.name === sc.road && r.drivable);
+    if (matches.length !== 1) { sceneLog.push(`⚠ ${sc.id}: ${matches.length} vie "${sc.road}" (ne serve una)`); continue; }
+    const road = matches[0]!;
+    if (sc.look) road.look = sc.look;
+    const pts = road.points;
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1]! + Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]));
+    const total = cum[cum.length - 1]!;
+    /** Punto alla progressiva s (prima dell'inizio e dopo la fine si prolunga in linea retta). */
+    const at = (s: number): Vec2 => {
+      let i = 1;
+      while (i < pts.length - 1 && cum[i]! < s) i++;
+      const a = pts[i - 1]!, b = pts[i]!;
+      const t = (s - cum[i - 1]!) / Math.max(1e-6, cum[i]! - cum[i - 1]!);
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    };
+    const sub = (from: number, to: number): Vec2[] => {
+      const out: Vec2[] = [at(from)];
+      for (let i = 0; i < pts.length; i++) if (cum[i]! > from + 0.3 && cum[i]! < to - 0.3) out.push(pts[i]!);
+      out.push(at(to));
+      return out;
+    };
+    const parallel = (from: number, to: number, side: number, offset: number): Vec2[] =>
+      offsetLine(sub(from, to), side * offset).map(roundPt);
+
+    if (sc.trackAfterEnd) {
+      roads.push({ id: -road.id, kind: "track", width: 3.2, drivable: false, points: [pts[pts.length - 1]!, roundPt(at(total + sc.trackAfterEnd))] });
+    }
+    // recinzioni infittite ogni ~3 m: seguono il terreno tratto per tratto
+    for (const f of sc.fences ?? []) sceneFences.push({ kind: f.kind, points: densify(parallel(f.from, f.to, f.side, f.offset), 3).map(roundPt) });
+    for (const a of sc.areas ?? []) {
+      const inner = parallel(a.from, a.to, a.side, a.offset), outer = parallel(a.from, a.to, a.side, a.offset + a.depth);
+      areas.push({ id: -road.id, kind: a.kind, outline: orient([...inner, ...outer.reverse()], true) });
+    }
+    for (const pl of sc.plants ?? []) {
+      const p = parallel(pl.at - 0.5, pl.at + 0.5, pl.side, pl.offset);
+      scenePlants.push({ p: roundPt([(p[0]![0] + p[1]![0]) / 2, (p[0]![1] + p[1]![1]) / 2]), kind: pl.kind, osm: false });
+    }
+    parts.unshift(`${sc.road} ${total.toFixed(0)} m`);
+    parts.push(`recinzioni ${sc.fences?.length ?? 0}, lotti ${sc.areas?.length ?? 0}, piante ${sc.plants?.length ?? 0}`);
   }
-  for (const pl of sc.plants) {
-    const p = parallel(pl.at - 0.5, pl.at + 0.5, pl.side, pl.offset);
-    scenePlants.push({ p: roundPt([(p[0]![0] + p[1]![0]) / 2, (p[0]![1] + p[1]![1]) / 2]), kind: pl.kind, osm: false });
+
+  if (sc.plaza) {
+    const pz = sc.plaza;
+    const area = areas.find((a) => a.kind === "square" && a.name === pz.area);
+    if (!area) { sceneLog.push(`⚠ ${sc.id}: piazza "${pz.area}" non trovata`); continue; }
+    scenePlazaIds.add(area.id);
+    const ring = area.outline;
+    // lastre posate lungo il lato più lungo
+    let axis: Vec2 = [1, 0], longest = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i]!, b = ring[(i + 1) % ring.length]!, l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (l > longest) { longest = l; axis = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; }
+    }
+    scenePlazas.push({ outline: ring, axis });
+    let stone = 0;
+    for (const r of roads) if (pz.stoneRoads.includes(r.id)) { r.look = { ...r.look, stone: true, sidewalks: [] }; stone++; }
+    // palazzi sulla piazza: altezza e colori come in foto, persiane marroni
+    let front = 0;
+    const except = pz.frontage.except.map(findBuilding);
+    for (const b of buildings) {
+      if (except.includes(b) || b.kind === "church") continue;
+      if (!b.outline.some((p) => distToRing(p, ring) < pz.frontage.within || pointInRing(p, ring))) continue;
+      b.height = pz.frontage.height;
+      b.color = pick(pz.frontage.colors, b.id, 21);
+      b.shutters = pz.frontage.shutters;
+      b.part = 1;
+      front++;
+    }
+    // dehors lungo i lati lunghi: ombrelloni con tavolino, fioriere nere sul bordo verso il centro, palme in vaso e lampioni
+    const drivableSegs: { a: Vec2; b: Vec2; hw: number }[] = [];
+    for (const r of roads) if (r.drivable)
+      for (let i = 1; i < r.points.length; i++) drivableSegs.push({ a: r.points[i - 1]!, b: r.points[i]!, hw: r.width / 2 });
+    const free = (p: Vec2, m: number) => pointInRing(p, ring) && distToRing(p, ring) > 0.8 && !drivableSegs.some((s) => distToSeg(p, s.a, s.b) < s.hw + m);
+    const before = sceneItems.length;
+    const { depth, every } = pz.dehors;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i]!, b = ring[(i + 1) % ring.length]!;
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (L < pz.dehors.minEdge) continue;
+      const t: Vec2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+      const n: Vec2 = [-t[1], t[0]]; // verso l'interno (anello antiorario)
+      const rot = Math.atan2(t[0], t[1]);
+      const P = (s: number, d: number): Vec2 => roundPt([a[0] + t[0] * s + n[0] * d, a[1] + t[1] * s + n[1] * d]);
+      let k = 0;
+      for (let s = 4; s < L - 3; s += every, k++) {
+        const u = P(s, depth * 0.48);
+        if (!free(u, 2.2)) continue;
+        sceneItems.push({ k: "umbrella", p: u, r: rot }, { k: "table", p: P(s + 0.3, depth * 0.48), r: rot + k });
+        if (k % 3 === 1 && free(P(s + every / 2, depth - 1.1), 1)) sceneItems.push({ k: "palmpot", p: P(s + every / 2, depth - 1.1), r: k });
+      }
+      // fioriere da 1,6 m, a gruppi di tre con un varco di 2,4 m
+      for (let s = 3, j = 0; s < L - 3; j++) {
+        if (j % 4 === 3) { s += 2.4; continue; }
+        const q = P(s + 0.8, depth);
+        if (free(q, 1.5)) sceneItems.push({ k: "planter", p: q, r: rot });
+        s += 1.7;
+      }
+      for (let s = 9; s < L - 4; s += 17) {
+        const q = P(s, depth + 1.0);
+        if (free(q, 1.2)) sceneItems.push({ k: "lamppost", p: q, r: Math.atan2(n[0], n[1]) });
+      }
+    }
+    parts.push(`piazza "${pz.area}": ${front} palazzi, ${stone} tratti lastricati, arredo ${sceneItems.length - before}`);
   }
-  sceneLog.push(`${sc.id}: ${sc.road} ${total.toFixed(0)} m, edifici ${hit}/${sc.buildings.reduce((n, b) => n + b.at.length, 0)}, recinzioni ${sc.fences.length}, lotti ${sc.areas.length}, piante ${sc.plants.length}`);
+  sceneLog.push(`${sc.id}: ${parts.join(", ")}`);
   for (const m of missing) sceneLog.push(`  ⚠ ${sc.id}: nessun edificio in ${m}`);
 }
 
@@ -872,6 +961,8 @@ for (const b of buildings) {
   const [cx, cz] = cellOf(centroid(b.outline));
   getChunk(cx, cz).buildings.push(b);
 }
+for (const pl of scenePlazas) (getChunk(...cellOf(centroid(pl.outline))).plazas ??= []).push(pl);
+for (const it of sceneItems) (getChunk(...cellOf(it.p)).items ??= []).push(it);
 for (const f of sceneFences) {
   const m = f.points[Math.floor(f.points.length / 2)]!;
   const c = getChunk(...cellOf(m));
@@ -1287,6 +1378,7 @@ const trees: Tree[] = [];
     }
   }
   for (const a of areas) {
+    if (scenePlazaIds.has(a.id)) continue;
     const decor = a.kind === "park" ? { step: 9, kind: "tree" as const, p: 0.75 } : a.kind === "grass" ? { step: 14, kind: "tree" as const, p: 0.4 }
       : a.kind === "square" ? { step: 13, kind: "palm" as const, p: 0.55 } : null;
     if (!decor) continue;

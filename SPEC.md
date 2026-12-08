@@ -265,6 +265,11 @@ CC0 o dell'autore.
   La via può avere marciapiede da un lato solo in cemento, pali della luce alti e sosta da un lato. Il report
   della pipeline elenca cosa ha trovato.
 - ✅ Via Salvatore D'Anna (4 foto Street View).
+- ✅ Piazza Duomo (3 foto): piazza in lastre di pietra, palazzi color sabbia di 3 piani con persiane marroni, dehors
+  dei bar (ombrelloni, tavolini, fioriere, palme in vaso, lampioni) lungo i lati lunghi e passaggio libero al centro.
+  La Chiesa Madre ha una facciata a due ordini con timpano, due campanili con orologio, cella campanaria e
+  cupolino, e la navata con tetto a capanna; di notte è illuminata. Il tratto di strada davanti alla chiesa è
+  lastricato come in foto, anche se OSM lo segna in asfalto. Lo stile `chiesa` si aggiunge agli stili delle scene.
 
 ---
 

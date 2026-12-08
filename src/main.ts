@@ -32,7 +32,7 @@ import { NIGHT } from "./world/noise";
 import { CENTRO_RADIUS } from "./world/roads";
 import { Pedestrians, pedestrianPaths } from "./game/pedestrians";
 import {
-  balconyRailGeometry, balconySlabGeometry, binGeometry, bushGeometry, carGeometry, poleGeometry, vanGeometry, createRailMaterial, DetailManager, lampGeometry, palmGeometry, pineGeometry,
+  balconyRailGeometry, balconySlabGeometry, binGeometry, bushGeometry, carGeometry, lamppostGeometry, palmPotGeometry, planterGeometry, poleGeometry, tableGeometry, umbrellaGeometry, vanGeometry, createRailMaterial, DetailManager, lampGeometry, palmGeometry, pineGeometry,
   potGeometry, treeGeometry,
 } from "./world/details";
 import { SurfaceIndex } from "./world/surface";
@@ -138,6 +138,11 @@ if (uNight > 0.01 && distance(vColor.rgb, vec3(${bulb.r.toFixed(4)}, ${bulb.g.to
   const R = preset.detailRadius;
   details.addKind("lamp", [lampGeometry()], [lambertVC], 300, R * 1.4, setup.shadows);
   details.addKind("pole", [poleGeometry()], [lambertVC], 120, R * 1.6, setup.shadows);
+  details.addKind("umbrella", [umbrellaGeometry()], [new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })], 200, R * 1.4, setup.shadows);
+  details.addKind("planter", [planterGeometry()], [lambertVC], 400, R * 1.1, false);
+  details.addKind("table", [tableGeometry()], [lambertVC], 200, R * 0.9, false);
+  details.addKind("palmpot", [palmPotGeometry()], [lambertVC], 80, R * 1.2, setup.shadows);
+  details.addKind("lamppost", [lamppostGeometry()], [lambertVC], 80, R * 1.4, setup.shadows);
   details.addKind("bush", [bushGeometry()], [lambertVC], 300, R * 1.2, setup.shadows);
   details.addKind("car", [carGeometry()], [lambertVC], 500, R * 1.6, setup.shadows);
   details.addKind("van", [vanGeometry()], [lambertVC], 150, R * 1.4, setup.shadows);

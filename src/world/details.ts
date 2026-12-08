@@ -346,3 +346,64 @@ export function bushGeometry(): THREE.BufferGeometry {
     .place(new THREE.IcosahedronGeometry(0.6, 0), M().makeScale(1, 0.9, 1).setPosition(-0.6, 0.5, -0.5), "#4b6633")
     .build();
 }
+
+/** Ombrellone quadrato da dehors (4 × 4 m) su palo centrale, tela beige a padiglione con mantovana. */
+export function umbrellaGeometry(): THREE.BufferGeometry {
+  const b = new PartsBuilder()
+    .box(0.6, 0.12, 0.6, 0, 0.06, 0, "#4a4a48")
+    .cyl(0.05, 0.05, 2.9, 6, 0, 1.5, 0, "#d8d2c4");
+  // tela: piramide a 4 facce, aperta sotto
+  const canopy = new THREE.ConeGeometry(2.85, 0.75, 4, 1, true).rotateY(Math.PI / 4);
+  b.add(canopy, 0, 3.15, 0, "#e9dcc0");
+  const under = new THREE.ConeGeometry(2.8, 0.7, 4, 1, true).rotateY(Math.PI / 4).rotateX(Math.PI);
+  b.add(under, 0, 3.12, 0, "#cdbf9f");
+  for (const [x, z, w, d] of [[0, 2.0, 4.0, 0.04], [0, -2.0, 4.0, 0.04], [2.0, 0, 0.04, 4.0], [-2.0, 0, 0.04, 4.0]] as const) b.box(w, 0.32, d, x, 2.66, z, "#e3d5b6");
+  return b.build();
+}
+
+/** Fioriera nera rettangolare (1,6 m lungo z) con siepe bassa. */
+export function planterGeometry(): THREE.BufferGeometry {
+  return new PartsBuilder()
+    .box(0.5, 0.6, 1.6, 0, 0.3, 0, "#2c2d2e")
+    .place(new THREE.IcosahedronGeometry(0.5, 0), M().makeScale(0.6, 0.75, 1.55).setPosition(0, 0.85, 0), "#4f7a38")
+    .place(new THREE.IcosahedronGeometry(0.35, 0), M().makeScale(0.8, 1, 1.2).setPosition(0.05, 1.05, 0.4), "#62903f")
+    .build();
+}
+
+/** Tavolino quadrato con quattro sedie. */
+export function tableGeometry(): THREE.BufferGeometry {
+  const b = new PartsBuilder()
+    .box(0.8, 0.04, 0.8, 0, 0.74, 0, "#2b2b2b")
+    .cyl(0.04, 0.04, 0.72, 5, 0, 0.36, 0, "#2b2b2b");
+  for (const [x, z] of [[0.75, 0], [-0.75, 0], [0, 0.75], [0, -0.75]] as const) {
+    b.box(0.42, 0.04, 0.42, x, 0.45, z, "#c9c2b4");
+    b.box(0.04, 0.45, 0.42, x + Math.sign(x) * 0.2, 0.68, z, "#c9c2b4");
+    if (!x) b.box(0.42, 0.45, 0.04, x, 0.68, z + Math.sign(z) * 0.2, "#c9c2b4");
+    b.box(0.04, 0.45, 0.04, x, 0.22, z, "#7d7a74");
+  }
+  return b.build();
+}
+
+/** Palma nana (Chamaerops) in un vaso grande. */
+export function palmPotGeometry(): THREE.BufferGeometry {
+  const b = new PartsBuilder()
+    .box(0.9, 0.8, 0.9, 0, 0.4, 0, "#2c2d2e")
+    .cyl(0.14, 0.18, 1.6, 6, 0, 1.6, 0, "#7c6650");
+  for (let k = 0; k < 9; k++) {
+    const a = (k / 9) * Math.PI * 2;
+    const leaf = new THREE.BoxGeometry(0.45, 0.03, 1.5).translate(0, 0, 0.75);
+    b.place(leaf, M().makeRotationY(a).multiply(M().makeRotationX(-0.35 + (k % 3) * 0.25)).setPosition(0, 2.4, 0), k % 2 ? "#4d7a33" : "#5f8a3a");
+  }
+  return b.build();
+}
+
+/** Lampione moderno da piazza (~6 m): palo scuro e lanterna a braccio verso +z. */
+export function lamppostGeometry(): THREE.BufferGeometry {
+  return new PartsBuilder()
+    .cyl(0.1, 0.12, 0.5, 8, 0, 0.25, 0, "#3b3d3e")
+    .cyl(0.05, 0.07, 5.8, 7, 0, 3.0, 0, "#45484a")
+    .box(0.06, 0.06, 0.9, 0, 5.85, 0.42, "#45484a")
+    .box(0.34, 0.16, 0.34, 0, 5.78, 0.9, "#3b3d3e")
+    .box(0.28, 0.03, 0.28, 0, 5.69, 0.9, "#f6e7b4")
+    .build();
+}

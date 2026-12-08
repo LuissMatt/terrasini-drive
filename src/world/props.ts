@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { rayToEdges } from "./buildings";
 import type { Spot } from "./details";
 import { densify, distToPolyline, KERB_H, NearIndex, roadSurface, roadY, SURF, sidewalkWidth } from "./roads";
-import type { Building, Fence, Poi, Ring, Road, Tree, Vec2 } from "./types";
+import type { Building, Fence, Poi, Ring, Road, SceneItem, Tree, Vec2 } from "./types";
 
 /**
  * Arredo urbano di un chunk, in posizioni deterministiche (stesse ad ogni caricamento):
@@ -14,6 +14,12 @@ export interface ChunkProps {
   /** Pali della luce alti e zincati (periferia). */
   pole: Spot[];
   bush: Spot[];
+  /** Arredo delle scene: ombrelloni, fioriere, tavolini, palme in vaso, lampioni da piazza. */
+  umbrella: Spot[];
+  planter: Spot[];
+  table: Spot[];
+  palmpot: Spot[];
+  lamppost: Spot[];
   car: Spot[];
   van: Spot[];
   bin: Spot[];
@@ -76,12 +82,12 @@ class EdgeGrid {
 }
 
 export function placeProps(
-  chunk: { cx: number; cz: number; roads: Road[]; buildings: Building[]; fences?: Fence[] },
+  chunk: { cx: number; cz: number; roads: Road[]; buildings: Building[]; fences?: Fence[]; items?: SceneItem[] },
   chunkSize: number, ground: (x: number, z: number) => number, trees: Tree[], pois: Poi[],
   /** Edifici dei chunk vicini (le strade al bordo del chunk vedono anche quelli). */
   neighbourBuildings: Building[] = [],
 ): ChunkProps {
-  const out: ChunkProps = { lamp: [], pole: [], bush: [], car: [], van: [], bin: [], tree: [], pine: [], palm: [], carRings: [], wires: [] };
+  const out: ChunkProps = { lamp: [], pole: [], bush: [], umbrella: [], planter: [], table: [], palmpot: [], lamppost: [], car: [], van: [], bin: [], tree: [], pine: [], palm: [], carRings: [], wires: [] };
   const allB = [...chunk.buildings, ...neighbourBuildings];
   const edges = new EdgeGrid(allB);
   const near = new NearIndex(10);
@@ -229,6 +235,19 @@ export function placeProps(
       const nx = ((b[1] - a[1]) / L) * 0.2, nz = (-(b[0] - a[0]) / L) * 0.2;
       out.carRings.push([[a[0] + nx, a[1] + nz], [b[0] + nx, b[1] + nz], [b[0] - nx, b[1] - nz], [a[0] - nx, a[1] - nz]]);
     }
+  }
+
+  // arredo delle scene; fioriere, vasi e pali sono ostacoli
+  for (const it of chunk.items ?? []) {
+    const [x, z] = it.p;
+    out[it.k].push({ x, y: ground(x, z) + 0.15, z, rot: it.r });
+    const half: [number, number] | null = it.k === "planter" ? [0.25, 0.8] : it.k === "palmpot" ? [0.45, 0.45] : it.k === "lamppost" || it.k === "umbrella" ? [0.15, 0.15] : null;
+    if (!half) continue;
+    // la rotazione dello spot porta +z lungo (sin r, cos r): il lato lungo della fioriera è z locale
+    const ax: Vec2 = [Math.cos(it.r), -Math.sin(it.r)], az: Vec2 = [Math.sin(it.r), Math.cos(it.r)];
+    out.carRings.push([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [
+      x + ax[0] * a! * half[0] + az[0] * b! * half[1], z + ax[1] * a! * half[0] + az[1] * b! * half[1],
+    ] as Vec2));
   }
 
   // alberi del chunk

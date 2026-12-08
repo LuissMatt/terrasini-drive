@@ -21,6 +21,8 @@ export interface Building {
   style?: BuildingStyle;
   /** Per lo stile "loggia": direzione (versore x,z) verso cui guarda la facciata a gradoni. */
   front?: Vec2;
+  /** Stile delle persiane forzato (0 verdi, 1 marroni, 2 azzurre, 3 tapparelle, 4 moderne). */
+  shutters?: number;
 }
 
 /**
@@ -28,9 +30,10 @@ export interface Building {
  * - loggia: palazzina bianca a gradoni con logge ad arco e ringhiere rosse (anni '70–'80);
  * - rustico: casa non finita, telaio in cemento e tamponature in mattoni forati;
  * - scheletro: solo pilastri e solai in cemento, senza muri;
- * - villa: intonaco pieno e tetto a padiglione in tegole.
+ * - villa: intonaco pieno e tetto a padiglione in tegole;
+ * - chiesa: facciata barocca in pietra con due campanili sul lato `front`, navata con tetto in cotto.
  */
-export type BuildingStyle = "loggia" | "rustico" | "scheletro" | "villa";
+export type BuildingStyle = "loggia" | "rustico" | "scheletro" | "villa" | "chiesa";
 
 /** Recinzioni e muretti di confine (da config/scenes.ts). */
 export type FenceKind =
@@ -51,6 +54,8 @@ export interface Fence {
 export interface RoadLook {
   /** Lati con marciapiede (default: entrambi, dove ci sono case). */
   sidewalks?: number[];
+  /** Carreggiata in lastre di pietra (vie e piazze pedonali ricostruite). */
+  stone?: true;
   /** Marciapiede in lastre di cemento invece che in mattonelle. */
   concrete?: true;
   sidewalkWidth?: number;
@@ -168,7 +173,14 @@ export interface ChunkData {
   buildings: Building[];
   roads: Road[];
   fences?: Fence[];
+  /** Piazze pavimentate in lastre di pietra; `axis` = verso in cui sono posate le lastre. */
+  plazas?: { outline: Ring; axis: Vec2 }[];
+  /** Arredo fisso delle scene (dehors dei bar, lampioni): tipo, posizione, rotazione. */
+  items?: SceneItem[];
 }
+
+export type SceneItemKind = "umbrella" | "planter" | "table" | "lamppost" | "palmpot";
+export interface SceneItem { k: SceneItemKind; p: Vec2; r: number }
 
 export const chunkKey = (cx: number, cz: number): string => `${cx}_${cz}`;
 
