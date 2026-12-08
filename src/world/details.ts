@@ -479,3 +479,33 @@ export function pastoraleGeometry(): THREE.BufferGeometry {
   }
   return b.build();
 }
+
+/** Ficus potato a palla in un'aiuola quadrata col bordo in cemento (alberature del corso). */
+export function ficusGeometry(): THREE.BufferGeometry {
+  const b = new PartsBuilder()
+    .box(0.9, 0.14, 0.1, 0, 0.07, 0.4, "#cfcac0").box(0.9, 0.14, 0.1, 0, 0.07, -0.4, "#cfcac0")
+    .box(0.1, 0.14, 0.7, 0.4, 0.07, 0, "#cfcac0").box(0.1, 0.14, 0.7, -0.4, 0.07, 0, "#cfcac0")
+    .box(0.7, 0.04, 0.7, 0, 0.06, 0, "#5a4636")
+    .cyl(0.07, 0.1, 2.3, 6, 0, 1.15, 0, "#8d8579");
+  const crown = (r: number, x: number, y: number, z: number, c: string) => b.add(new THREE.IcosahedronGeometry(r, 1), x, y, z, c);
+  crown(1.05, 0, 2.9, 0, "#3f7a32");
+  crown(0.7, 0.45, 3.25, 0.2, "#4d8a3a");
+  crown(0.65, -0.4, 2.75, -0.3, "#3a6f2e");
+  return b.build();
+}
+
+/** Lampione in ghisa con due lanterne su un braccio a mensola (lungo ±z), ~4,5 m. */
+export function lanternaGeometry(): THREE.BufferGeometry {
+  const b = new PartsBuilder()
+    .cyl(0.14, 0.17, 0.7, 8, 0, 0.35, 0, "#3a3c3d")
+    .cyl(0.06, 0.08, 3.6, 7, 0, 2.4, 0, "#45484a")
+    .box(0.05, 0.05, 1.0, 0, 4.0, 0, "#45484a")
+    .box(0.04, 0.3, 0.04, 0, 3.85, 0.25, "#45484a").box(0.04, 0.3, 0.04, 0, 3.85, -0.25, "#45484a");
+  for (const s of [1, -1]) {
+    b.cyl(0.03, 0.03, 0.12, 5, 0, 4.07, s * 0.48, "#3a3c3d");
+    b.cyl(0.17, 0.11, 0.38, 6, 0, 4.32, s * 0.48, "#f6e7b4");
+    b.cyl(0.02, 0.21, 0.14, 6, 0, 4.57, s * 0.48, "#3a3c3d");
+  }
+  b.cyl(0.03, 0.06, 0.35, 6, 0, 4.3, 0, "#45484a");
+  return b.build();
+}

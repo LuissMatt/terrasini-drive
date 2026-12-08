@@ -23,6 +23,8 @@ export interface Building {
   front?: Vec2;
   /** Stile delle persiane forzato (0 verdi, 1 marroni, 2 azzurre, 3 tapparelle, 4 moderne). */
   shutters?: number;
+  /** Zoccolo in pietra/piastrelle alto ~0,9 m alla base delle facciate (scene). */
+  plinth?: boolean;
 }
 
 /**
@@ -68,11 +70,14 @@ export interface RoadLook {
   /** Larghezza della carreggiata disegnata (m), se diversa da OSM. */
   width?: number;
   /** Marciapiedi a tratti: lato, progressive, larghezza e pavimentazione. Sostituisce `sidewalks`. */
-  sidewalkRanges?: { side: number; from: number; to: number; width: number; style: "rosa" | "cemento" }[];
+  sidewalkRanges?: { side: number; from: number; to: number; width: number; style: "rosa" | "cemento" | "cotto" }[];
   /** Segnaletica: linea gialla continua sul bordo `yellow` (lato), linea blu dei parcheggi sul lato `blue`.side. */
   markings?: { yellow?: number; blue?: { side: number; from: number; to: number } };
+  /** Niente linea di mezzeria (senso unico stretto). */
+  noCenterLine?: boolean;
   /** Auto parcheggiate solo su questo lato e in questo tratto (m dall'inizio). */
-  parking?: { side: number; from: number; to: number };
+  /** Auto parcheggiate: lato (+1 / -1, 0 = entrambi), tratto e densità (0–1, default 0.62). */
+  parking?: { side: number; from: number; to: number; density?: number; inset?: number };
 }
 
 export type RoadKind =
@@ -192,7 +197,7 @@ export interface ChunkData {
 }
 
 export type SceneItemKind = "umbrella" | "planter" | "table" | "lamppost" | "palmpot"
-  | "bench" | "flag_it" | "flag_de" | "flag_eu" | "flag_si" | "hedge" | "billboard";
+  | "ficus" | "lanterna" | "bench" | "flag_it" | "flag_de" | "flag_eu" | "flag_si" | "hedge" | "billboard";
 export interface SceneItem { k: SceneItemKind; p: Vec2; r: number }
 
 export const chunkKey = (cx: number, cz: number): string => `${cx}_${cz}`;

@@ -828,22 +828,27 @@ for (const sc of SCENES) {
       for (const b of buildings) {
         if (b.style || b.kind === "church") continue;
         const c = centroid(b.outline);
+        // distanza dalla via: lo spigolo della sagoma più vicino (i blocchi profondi hanno il centroide lontano)
         let best = Infinity, sideOk = false;
         for (let i = 1; i < line.length; i++) {
           const a = line[i - 1]!, q = line[i]!;
-          const d = distToSeg(c, a, q);
+          const d = Math.min(...b.outline.map((v) => distToSeg(v, a, q)));
           if (d < best) { best = d; sideOk = Math.sign((q[0] - a[0]) * (c[1] - a[1]) - (q[1] - a[1]) * (c[0] - a[0])) === fr.side; }
         }
         if (best > fr.within || !sideOk) continue;
         b.color = pick(fr.colors, b.id, 23);
         if (fr.height) b.height = r1(fr.height[0] + rand01(b.id, 24) * (fr.height[1] - fr.height[0]));
         if (fr.shutters !== undefined) b.shutters = fr.shutters;
+        if (fr.plinth) b.plinth = true;
         b.part = 1;
         fronted++;
       }
     }
     // file di arredo (panchine, bandiere, siepi, cartelloni)
     let placed = 0;
+    // incroci: vertici della via condivisi con altre strade carrabili; niente arredo negli ultimi 13 m (chi
+    // svolta taglia la curva, e anche nelle foto gli angoli sono liberi)
+    const junctions = road.points.filter((v) => roads.some((o) => o !== road && o.drivable && o.points.some((w) => Math.hypot(w[0] - v[0], w[1] - v[1]) < 0.5)));
     for (const row of sc.rows ?? []) {
       for (let s = row.from; s <= row.to + 1e-6; s += row.every || 1e9) {
         const q = parallel(s - 0.5, s + 0.5, row.side, row.offset);
@@ -854,7 +859,7 @@ for (const sc of SCENES) {
         const r = row.facing === "along" ? Math.atan2(dir[0], dir[1]) : row.facing === "away" ? Math.atan2(-nrm[0], -nrm[1]) : Math.atan2(nrm[0], nrm[1]);
         // niente arredo sulle altre strade (incroci, vialetti)
         const onRoad = roads.some((o) => o !== road && o.kind !== "footway" && o.points.some((_, i) => i > 0 && distToSeg(p, o.points[i - 1]!, o.points[i]!) < o.width / 2 + 0.8));
-        if (onRoad) continue;
+        if (onRoad || junctions.some((j) => Math.hypot(j[0] - p[0], j[1] - p[1]) < 13)) continue;
         sceneItems.push({ k: row.k, p, r: Math.round(r * 1000) / 1000 });
         placed++;
       }

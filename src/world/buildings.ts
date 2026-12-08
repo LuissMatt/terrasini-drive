@@ -770,7 +770,9 @@ export function buildBuildingsGeometry(
           const dark = tmp.copy(wall).multiplyScalar(0.55).clone();
           const aoTop = Math.min(top - 0.5, (lo + hi) / 2 + 1.6);
           // tipo: 0 facciata, 2 facciata su via principale (negozi al piano terra), 1 liscia
-          const kind = !big ? 1 : rustico ? K_BRICK : !courtyard && onMain([(p0[0] + p1[0]) / 2 + n.x * 2, (p0[1] + p1[1]) / 2 + n.z * 2]) ? 2 : 0;
+          const kind0 = !big ? 1 : rustico ? K_BRICK : !courtyard && onMain([(p0[0] + p1[0]) / 2 + n.x * 2, (p0[1] + p1[1]) / 2 + n.z * 2]) ? 2 : 0;
+          // zoccolo (scene): codificato come parte frazionaria del tipo, solo sulle facciate disegnate dall'atlas
+          const kind = b.plinth && !courtyard && (kind0 === 0 || kind0 === 2) ? kind0 + 0.25 : kind0;
           // muro: banda di occlusione alla base, poi pieno fino al parapetto
           const A0 = V(p0[0], y0, p0[1]), B0 = V(p1[0], y0, p1[1]);
           const Am = V(p0[0], aoTop, p0[1]), Bm = V(p1[0], aoTop, p1[1]);
@@ -1081,6 +1083,16 @@ float slats(float y, float period, float wy) {
       float cx = u - (col + 0.5) * cw;
       float fl = floor(y / ${F});
       float fy = y - fl * ${F};
+      if (fract(kind) > 0.1) {
+        // zoccolo in lastre di pietra chiara (le porte dell'atlas ci vanno sopra)
+        vec2 q = vec2(u / 0.6, (y + 0.4) / 0.3);
+        q.x += mod(floor(q.y), 2.0) * 0.5;
+        vec2 f = fract(q), w = fwidth(q) + 0.0001;
+        float st = smoothstep(0.03 - w.x, 0.03 + w.x, f.x) * smoothstep(0.05 - w.y, 0.05 + w.y, f.y);
+        vec3 stoneC = srgb(vec3(0.74, 0.66, 0.55)) * (0.85 + 0.25 * ih(floor(q.x), floor(q.y), 3.0));
+        float band = 1.0 - smoothstep(0.88, 0.92, y);
+        c = mix(c, mix(stoneC * 0.6, stoneC, st), band * fade);
+      }
       float tile = -1.0;
       if (fl < 0.5) tile = groundTile(seed, col, kind > 1.5);
       else if (fl * ${F} + 2.6 < top - 0.4) tile = upperTile(seed, col, fl, ih(seed, col, fl * 8.0 + 6.0) < (fl < 1.5 ? 0.34 : 0.17));

@@ -62,7 +62,7 @@ export interface Scene {
   plants?: { kind: Tree["kind"]; side: number; offset: number; at: number }[];
   plaza?: ScenePlaza;
   /** Edifici lungo un tratto della via (centroide entro `within` m dall'asse, sul lato dato). */
-  frontage?: { side: number; from: number; to: number; within: number; colors: string[]; height?: [number, number]; shutters?: number }[];
+  frontage?: { side: number; from: number; to: number; within: number; colors: string[]; height?: [number, number]; shutters?: number; plinth?: boolean }[];
   /** File di arredo lungo la via: un oggetto ogni `every` m tra `from` e `to` (lato, distanza dall'asse). */
   rows?: { k: SceneItemKind; side: number; offset: number; from: number; to: number; every: number; facing?: "road" | "away" | "along" }[];
 }
@@ -199,7 +199,7 @@ export const SCENES: Scene[] = [
     ],
     frontage: [
       // oltre il piazzale: case basse bianche, poche e lontane dalla strada (foto 1–3)
-      { side: -1, from: 400, to: 1000, within: 80, colors: ["#f4f2ec", "#efece4", "#f6f3ea", "#ebe6da"], height: [3.6, 7.0], shutters: 3 },
+      { side: -1, from: 400, to: 1000, within: 70, colors: ["#f4f2ec", "#efece4", "#f6f3ea", "#ebe6da"], height: [3.6, 7.0], shutters: 3 },
     ],
     fences: [
       // ringhiera bianca a tubi sul bordo esterno della passeggiata
@@ -237,6 +237,40 @@ export const SCENES: Scene[] = [
       { k: "hedge", side: -1, offset: 6.6, from: 200, to: 330, every: 2.6, facing: "along" },
       // cartellone nello spiazzo (foto 3)
       { k: "billboard", side: -1, offset: 9, from: 455, to: 455, every: 0, facing: "along" },
+    ],
+  },
+  {
+    id: "corso-vittorio-emanuele",
+    source: "Google Street View (2023–2025): 16 panorami ogni 60 m lungo la via, viste sui due lati",
+    // Way OSM 50782433 (958 m, senso unico verso nord-ovest): progressive da sud (via Madonna del Ponte)
+    // a nord (Palazzo d'Aumale). Lato +1 = est, lato -1 = ovest. La via è uguale per tutta la lunghezza:
+    // - carreggiata di ~7,8 m senza mezzeria, auto parcheggiate sui due lati, strisce blu sul lato ovest;
+    // - marciapiedi di ~1,8 m in mattonelle di cotto con cordolo chiaro (disegnati 2,6 m: arrivano alle facciate);
+    // - ficus potati a palla in aiuole quadrate sui due marciapiedi, ogni ~13 m;
+    // - lampioni in ghisa a due lanterne, ogni ~30 m sui due lati, sfalsati;
+    // - case a schiera di 2–3 piani, intonaci pastello, zoccolo in pietra, persiane marroni, balconi in ferro.
+    roadId: 50782433,
+    look: {
+      width: 7.8,
+      noCenterLine: true,
+      sidewalkRanges: [
+        { side: 1, from: 0, to: 960, width: 2.6, style: "cotto" },
+        { side: -1, from: 0, to: 960, width: 2.6, style: "cotto" },
+      ],
+      markings: { blue: { side: -1, from: 0, to: 960 } },
+      poles: [],
+      parking: { side: 0, from: 8, to: 950, density: 0.8, inset: 1.0 },
+    },
+    buildings: [],
+    frontage: [
+      { side: 1, from: 0, to: 960, within: 9, colors: ["#ead9b8", "#e8d097", "#e5b996", "#dcae9e", "#efe9de", "#d8b06c", "#dfa086", "#d9c6a3"], height: [6.4, 9.8], shutters: 1, plinth: true },
+      { side: -1, from: 0, to: 960, within: 9, colors: ["#ead9b8", "#e8d097", "#e5b996", "#dcae9e", "#efe9de", "#d8b06c", "#dfa086", "#d9c6a3"], height: [6.4, 9.8], shutters: 1, plinth: true },
+    ],
+    rows: [
+      { k: "ficus", side: 1, offset: 4.45, from: 8, to: 950, every: 13, facing: "along" },
+      { k: "ficus", side: -1, offset: 4.45, from: 14, to: 950, every: 13, facing: "along" },
+      { k: "lanterna", side: -1, offset: 4.3, from: 20.5, to: 950, every: 26, facing: "along" },
+      { k: "lanterna", side: 1, offset: 4.3, from: 27.5, to: 950, every: 26, facing: "along" },
     ],
   },
 ];

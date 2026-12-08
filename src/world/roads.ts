@@ -28,6 +28,10 @@ export const SURF = {
   asphaltYellow: 10,
   /** Mattoncini rosati della passeggiata a mare. */
   pavers: 11,
+  /** Linea blu dei parcheggi sul bordo -u, senza altre linee. */
+  asphaltBlue: 12,
+  /** Marciapiede in cotto (mattonelle rosso mattone). */
+  cotto: 13,
 } as const;
 
 /** Centro storico: entro questo raggio da Piazza Duomo (origine) le vie strette sono in basolato. */
@@ -100,7 +104,7 @@ export function sidewalkSides(r: Road): { sides: number[]; always: boolean } {
 }
 
 /** Tratto di marciapiede (scene) sul lato `side` alla progressiva globale `s`. */
-export function sidewalkAt(r: Road, side: number, s: number): { width: number; style: "rosa" | "cemento" } | undefined {
+export function sidewalkAt(r: Road, side: number, s: number): { width: number; style: "rosa" | "cemento" | "cotto" } | undefined {
   return r.look?.sidewalkRanges?.find((x) => x.side === side && s >= x.from && s <= x.to);
 }
 
@@ -225,8 +229,10 @@ export function buildRoadsGeometry(
     const s0 = r.look ? r.s0 ?? 0 : 0;
     /** Superficie del tratto alla progressiva globale g, con la segnaletica delle scene (giallo a +u, blu a -u). */
     const surfAt = (g: number): number => {
-      if (!mk?.yellow || surf0 !== SURF.asphalt) return surf0;
+      const plain = r.look?.noCenterLine && surf0 === SURF.asphaltLine ? SURF.asphalt : surf0;
+      if (!mk || (plain !== SURF.asphalt && plain !== SURF.asphaltLine)) return plain;
       const blue = !!mk.blue && g >= mk.blue.from && g <= mk.blue.to;
+      if (!mk.yellow) return blue ? SURF.asphaltBlue : plain;
       return blue ? SURF.asphaltYellowBlue : SURF.asphaltYellow;
     };
     const surf = surf0;
@@ -277,7 +283,7 @@ export function buildRoadsGeometry(
       : sides.map((side) => ({ side, w: sw, style: "" }));
     for (const pass of passes) {
       const side = pass.side, sw = pass.w;
-      const swCode = pass.style === "rosa" ? SURF.pavers : pass.style === "cemento" ? SURF.concrete : swCode0;
+      const swCode = pass.style === "rosa" ? SURF.pavers : pass.style === "cotto" ? SURF.cotto : pass.style === "cemento" ? SURF.concrete : swCode0;
       const inner = offsetLine(pts, side * hw), outer = offsetLine(pts, side * (hw + sw));
       for (let i = 1; i < pts.length; i++) {
         const mid: Vec2 = [(outer[i - 1]![0] + outer[i]![0]) / 2, (outer[i - 1]![1] + outer[i]![1]) / 2];
@@ -344,8 +350,8 @@ float stones(vec2 p, vec2 size, out vec2 id) {
   float blotch = fbm2(vWP * 0.12);
   vec3 c;
   vec2 id;
-  bool lineY = code > 8.5 && code < 10.5, lineB = code > 8.5 && code < 9.5;
-  if (code < 0.5 || (code > 5.5 && code < 6.5) || lineY) {
+  bool lineY = code > 8.5 && code < 10.5, lineB = (code > 8.5 && code < 9.5) || (code > 11.5 && code < 12.5);
+  if (code < 0.5 || (code > 5.5 && code < 6.5) || lineY || lineB) {
     // asfalto scuro: grana, chiazze, bordi polverosi, rattoppi, macchie d'olio, solchi delle ruote
     float wu = fwidth(u) * 0.8 + 0.001, wv = fwidth(v) * 0.8 + 0.001;
     float far = smoothstep(0.08, 0.3, max(wu, wv));
@@ -377,11 +383,11 @@ float stones(vec2 p, vec2 size, out vec2 id) {
     c *= 1.0 - 0.07 * tr * step(2.4, hw);
     float edge = smoothstep(hw - 0.6, hw, abs(u));
     c = mix(c, srgb(vec3(0.40, 0.38, 0.34)), edge * 0.4);
-    if (lineY) {
+    if (lineY || lineB) {
       // linea gialla continua sul bordo verso il mare; linea blu dei posti a pagamento sull'altro bordo
       float wear = 0.7 + 0.3 * vnoise(vWP * 3.0);
       float y = band(hw - 0.55, hw - 0.42, u, wu);
-      c = mix(c, srgb(vec3(0.85, 0.66, 0.18)), y * wear * (1.0 - far * 0.4));
+      if (lineY) c = mix(c, srgb(vec3(0.85, 0.66, 0.18)), y * wear * (1.0 - far * 0.4));
       if (lineB) {
         float b = band(-hw + 0.3, -hw + 0.42, u, wu) + band(-hw + 0.3, -hw + 2.3, u, wu) * band(0.0, 0.12, mod(v, 5.0), wv);
         c = mix(c, srgb(vec3(0.14, 0.33, 0.78)), clamp(b, 0.0, 1.0) * wear * (1.0 - far * 0.4));
@@ -420,15 +426,16 @@ float stones(vec2 p, vec2 size, out vec2 id) {
     float wu = fwidth(u) * 0.8 + 0.001;
     c = mix(srgb(vec3(0.85, 0.83, 0.78)) * (0.92 + 0.1 * grain), c, smoothstep(0.22 - wu, 0.22 + wu, u));
   } else if (code > 10.5) {
-    // mattoncini rosati a spina di pesce (passeggiata a mare), cordolo chiaro verso la strada
-    vec2 q = vec2(v, u) / vec2(0.2, 0.1);
+    // mattoncini rosati (passeggiata a mare) o mattonelle in cotto (corso), cordolo chiaro verso la strada
+    bool cotto = code > 12.5;
+    vec2 q = vec2(v, u) / (cotto ? vec2(0.3, 0.15) : vec2(0.2, 0.1));
     float row = floor(q.y);
     q.x += mod(row, 2.0) * 0.5;
     id = floor(q);
     vec2 f = fract(q), w = fwidth(q) * 0.8 + 0.0001;
     float st = smoothstep(0.06 - w.x, 0.06 + w.x, f.x) * smoothstep(0.08 - w.y, 0.08 + w.y, f.y);
     st = mix(st, 0.85, smoothstep(0.25, 0.6, max(w.x, w.y)));
-    vec3 brick = srgb(vec3(0.76, 0.55, 0.50)) * (0.88 + 0.16 * n_hash(id)) * (0.93 + 0.1 * grain) * (0.9 + 0.14 * blotch);
+    vec3 brick = srgb(cotto ? vec3(0.62, 0.36, 0.30) : vec3(0.76, 0.55, 0.50)) * (0.88 + 0.16 * n_hash(id)) * (0.93 + 0.1 * grain) * (0.9 + 0.14 * blotch);
     c = mix(srgb(vec3(0.62, 0.55, 0.50)), brick, st);
     float wu = fwidth(u) * 0.8 + 0.001;
     c = mix(srgb(vec3(0.86, 0.84, 0.80)) * (0.92 + 0.1 * grain), c, smoothstep(0.25 - wu, 0.25 + wu, u));

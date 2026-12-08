@@ -277,6 +277,11 @@ CC0 o dell'autore.
   del Mediterraneo con le siepi e i lampioni a pastorale, lo spiazzo col cartellone, il muretto rivestito con
   copertina in cotto, i campi con paletti e fili e le case basse bianche. Le scene ora possono usare: marciapiedi a
   tratti, segnaletica, pali per tratti, edifici lungo la via, file di arredo e lotti spianati (`level`).
+- ✅ Corso Vittorio Emanuele (way 50782433, 958 m), dai panorami di Google Street View presi dal browser: 16 punti
+  ogni 60 m, guardando i due lati. La carreggiata non ha mezzeria e ha auto in sosta sui due lati, con le strisce
+  blu sul lato ovest. I marciapiedi sono in cotto, con ficus potati a palla in aiuole quadrate e lampioni in ghisa a
+  due lanterne. Le case a schiera sono di 2–3 piani, con intonaci pastello, zoccolo in pietra e persiane marroni.
+  Vicino agli incroci non ci sono sosta né arredo, come nella realtà, e chi svolta non ci sbatte contro.
 
 ---
 

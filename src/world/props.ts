@@ -16,6 +16,8 @@ export interface ChunkProps {
   bush: Spot[];
   /** Arredo delle scene: ombrelloni, fioriere, tavolini, palme in vaso, lampioni da piazza. */
   pastorale: Spot[];
+  ficus: Spot[];
+  lanterna: Spot[];
   bench: Spot[];
   flag_it: Spot[];
   flag_de: Spot[];
@@ -95,7 +97,7 @@ export function placeProps(
   /** Edifici dei chunk vicini (le strade al bordo del chunk vedono anche quelli). */
   neighbourBuildings: Building[] = [],
 ): ChunkProps {
-  const out: ChunkProps = { lamp: [], pole: [], bush: [], pastorale: [], bench: [], flag_it: [], flag_de: [], flag_eu: [], flag_si: [], hedge: [], billboard: [], umbrella: [], planter: [], table: [], palmpot: [], lamppost: [], car: [], van: [], bin: [], tree: [], pine: [], palm: [], carRings: [], wires: [] };
+  const out: ChunkProps = { lamp: [], pole: [], bush: [], pastorale: [], ficus: [], lanterna: [], bench: [], flag_it: [], flag_de: [], flag_eu: [], flag_si: [], hedge: [], billboard: [], umbrella: [], planter: [], table: [], palmpot: [], lamppost: [], car: [], van: [], bin: [], tree: [], pine: [], palm: [], carRings: [], wires: [] };
   const allB = [...chunk.buildings, ...neighbourBuildings];
   const edges = new EdgeGrid(allB);
   const near = new NearIndex(10);
@@ -163,13 +165,15 @@ export function placeProps(
         const left: Vec2 = [-dir[1], dir[0]];
         const park = r.look?.parking;
         if (park && (d + s0 < park.from || d + s0 > park.to)) continue;
-        for (const sd of park ? [park.side] : [1, -1]) {
+        for (const sd of park ? (park.side ? [park.side] : [1, -1]) : [1, -1]) {
           const roll = h2(seed + sd * 17, d * 3.1);
-          if (roll > (park ? 0.62 : 0.5)) continue;
+          if (roll > (park ? park.density ?? 0.62 : 0.5)) continue;
           const isBins = roll < 0.035;
-          const off = (hw - (isBins ? 0.65 : 0.2)) * sd;
+          const off = (hw - (isBins ? 0.65 : park?.inset ?? 0.2)) * sd;
           const c: Vec2 = [p[0] + left[0] * off, p[1] + left[1] * off];
           if ((!park && !near.any(c, 12)) || nearPoi(c)) continue;
+          // scene: niente sosta a meno di 12 m dagli incroci (chi svolta largo ci finirebbe contro)
+          if (park && others.some((o) => o.drivable && o.id !== r.id && distToPolyline(c, o.points) < 12)) continue;
           const len = isBins ? 4.4 : CAR_LEN, wid = isBins ? 1.25 : CAR_WID;
           const corners: Vec2[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [
             c[0] + dir[0] * a! * len / 2 + left[0] * b! * wid / 2,
@@ -253,7 +257,7 @@ export function placeProps(
   for (const it of chunk.items ?? []) {
     const [x, z] = it.p;
     out[it.k].push({ x, y: ground(x, z) + 0.15, z, rot: it.r });
-    const half: [number, number] | null = it.k === "planter" ? [0.25, 0.8] : it.k === "hedge" ? [0.4, 1.0] : it.k === "billboard" ? [0.2, 2.2] : it.k === "palmpot" ? [0.45, 0.45] : it.k === "lamppost" || it.k === "umbrella" ? [0.15, 0.15] : null;
+    const half: [number, number] | null = it.k === "planter" ? [0.25, 0.8] : it.k === "hedge" ? [0.4, 1.0] : it.k === "ficus" ? [0.45, 0.45] : it.k === "lanterna" ? [0.15, 0.15] : it.k === "billboard" ? [0.2, 2.2] : it.k === "palmpot" ? [0.45, 0.45] : it.k === "lamppost" || it.k === "umbrella" ? [0.15, 0.15] : null;
     if (!half) continue;
     // la rotazione dello spot porta +z lungo (sin r, cos r): il lato lungo della fioriera è z locale
     const ax: Vec2 = [Math.cos(it.r), -Math.sin(it.r)], az: Vec2 = [Math.sin(it.r), Math.cos(it.r)];
