@@ -252,7 +252,9 @@ CC0 o dell'autore.
   sicurezza; pedoni come sprite billboard animati sui marciapiedi. Se il giocatore urta un veicolo del traffico,
   quello viene sbalzato di lato e fuori strada: scivola girando su sé stesso, rimbalza sui muri e sparisce dopo
   25 s. Il motocarro non viene respinto e perde solo il 10% della velocità (25% contro un autobus), così non
-  resta mai bloccato nel traffico.
+  resta mai bloccato nel traffico. Anche le auto e i furgoni in sosta non sono più muri fissi: al primo contatto
+  l'istanza viene tolta dai dettagli e diventa un veicolo che l'urto sbalza via, poi resta dove si è fermato (il
+  test di guida li tiene comunque come ostacoli fissi, il caso peggiore).
 - ✅ **7.6 HUD.** Nome della via con quartiere/contrada, orologio di gioco con ciclo giorno/notte, soldi guadagnati
   con le consegne.
   Note: un giorno di gioco dura 24 minuti (si parte alle 7:15, `?time=` per provare altre ore); di notte si

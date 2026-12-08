@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { CollisionWorld } from "../vehicle/collisions";
-import { carGeometry, PartsBuilder } from "../world/details";
+import { carGeometry, PartsBuilder, vanGeometry, type Spot } from "../world/details";
 import type { CityData, GraphEdge, Vec2 } from "../world/types";
 
 /**
@@ -11,11 +11,12 @@ import type { CityData, GraphEdge, Vec2 } from "../world/types";
  * Tutto in tre InstancedMesh (una draw call per tipo).
  */
 
-const enum Kind { Car = 0, Ape = 1, Bus = 2 }
+const enum Kind { Car = 0, Ape = 1, Bus = 2, Van = 3 }
 const SPEC = [
   { len: 3.9, wid: 1.7, max: 10, lane: 0.95 }, // auto ~36 km/h
   { len: 2.9, wid: 1.4, max: 6.5, lane: 0.85 }, // Ape ~23 km/h
   { len: 10.5, wid: 2.3, max: 8, lane: 1.0 }, // autobus ~29 km/h
+  { len: 4.4, wid: 1.72, max: 0, lane: 0 }, // furgone (solo quelli in sosta, quando vengono urtati)
 ];
 const CAR_KINDS = new Set(["secondary", "tertiary", "residential", "unclassified", "primary"]);
 const BUS_KINDS = new Set(["secondary", "tertiary", "primary"]);
@@ -35,6 +36,10 @@ interface Agent {
   stuck: number;
   /** Urtato dal giocatore: scivola via dalla strada girando su sé stesso, poi resta fermo e sparisce. */
   knocked: { vx: number; vz: number; spin: number; t: number } | null;
+  /** Era parcheggiata: non conta nel traffico e, spostata, resta dove si ferma. */
+  parked?: boolean;
+  /** Altezza da terra del disegno (le auto in sosta stanno sul livello della strada). */
+  lift?: number;
 }
 
 function apeGeometry(): THREE.BufferGeometry {
@@ -107,8 +112,8 @@ export class Traffic {
       this.cum.set(e, c);
     }
     this.busEdges = this.edges.filter((e) => BUS_KINDS.has(e.kind));
-    const caps = [count, Math.ceil(count * 0.25), Math.max(2, Math.ceil(count * 0.12))];
-    this.meshes = [carGeometry(), apeGeometry(), busGeometry()].map((g, i) => {
+    const caps = [count + 24, Math.ceil(count * 0.25), Math.max(2, Math.ceil(count * 0.12)), 10];
+    this.meshes = [carGeometry(), apeGeometry(), busGeometry(), vanGeometry()].map((g, i) => {
       const mesh = new THREE.InstancedMesh(g, material, caps[i]!);
       mesh.count = 0;
       mesh.castShadow = shadows;
@@ -205,15 +210,16 @@ export class Traffic {
     if (!this.edges.length) return;
     const { x: px, z: pz } = player;
     for (const a of [...this.agents]) {
-      if (Math.hypot(a.x - px, a.z - pz) > this.radius + 60 || a.stuck > 25 || (a.knocked && a.knocked.t > 25)) this.remove(a);
+      if (Math.hypot(a.x - px, a.z - pz) > this.radius + 60 || a.stuck > 25 || (a.knocked && !a.parked && a.knocked.t > 25)) this.remove(a);
     }
     // pochi alla volta, per non far comparire un gruppo intero nello stesso fotogramma
-    for (let k = 0; k < 4 && this.agents.length < this.count; k++) this.spawn(px, pz, player.heading);
+    const moving = this.agents.filter((a) => !a.parked).length;
+    for (let k = 0; k < 4 && moving + k < this.count; k++) this.spawn(px, pz, player.heading);
 
     const tmp = { x: 0, z: 0, dx: 0, dz: 0 };
     for (const a of this.agents) {
       const sp = SPEC[a.kind]!;
-      if (a.knocked) { this.slide(a, dt); continue; }
+      if (a.knocked || a.parked) { if (a.knocked) this.slide(a, dt); continue; }
       const L = this.len(a.e);
       let target = a.e.kind === "residential" || a.e.kind === "unclassified" ? sp.max * 0.8 : sp.max;
 
@@ -288,7 +294,7 @@ export class Traffic {
       const i = n[a.kind]!;
       if (i >= mesh.instanceMatrix.count) continue;
       this.q.setFromAxisAngle(this.yAxis, a.heading);
-      this.v.set(a.x, this.ground(a.x, a.z) + 0.17, a.z);
+      this.v.set(a.x, this.ground(a.x, a.z) + (a.lift ?? 0.17), a.z);
       this.m.compose(this.v, this.q, this.one);
       mesh.setMatrixAt(i, this.m);
       mesh.setColorAt(i, a.color);
@@ -312,6 +318,7 @@ export class Traffic {
    */
   collide(p: { x: number; z: number; speed: number; heading: number }, radius = 0.9): number {
     let hit = 0;
+    this.wakeParked(p.x, p.z, radius);
     const hx = Math.sin(p.heading), hz = Math.cos(p.heading);
     for (const a of this.agents) {
       const sp = SPEC[a.kind]!;
@@ -341,6 +348,40 @@ export class Traffic {
       }
     }
     return hit;
+  }
+
+  /**
+   * Auto e furgoni in sosta dei chunk caricati: sono istanze fisse dei dettagli. Quando il giocatore ci arriva
+   * addosso, l'istanza viene tolta dalla lista del chunk e diventa un veicolo del traffico, che l'urto sbalza via.
+   */
+  setParked(key: string, cars: Spot[] | null, vans: Spot[] | null): void {
+    if (cars || vans) this.parkedSpots.set(key, { cars: cars ?? [], vans: vans ?? [] });
+    else this.parkedSpots.delete(key);
+  }
+  private readonly parkedSpots = new Map<string, { cars: Spot[]; vans: Spot[] }>();
+  /** Vero quando un'auto in sosta è stata tolta dai dettagli: chi disegna i dettagli deve aggiornarli. */
+  parkedChanged = false;
+
+  private wakeParked(x: number, z: number, radius: number): void {
+    for (const lists of this.parkedSpots.values()) {
+      for (const [list, kind] of [[lists.cars, Kind.Car], [lists.vans, Kind.Van]] as const) {
+        const sp = SPEC[kind]!;
+        for (let i = list.length - 1; i >= 0; i--) {
+          const s = list[i]!;
+          const vx = x - s.x, vz = z - s.z;
+          if (vx * vx + vz * vz > (sp.len / 2 + radius + 0.3) ** 2) continue;
+          const fx = Math.sin(s.rot), fz = Math.cos(s.rot);
+          if (Math.abs(vx * fz - vz * fx) > sp.wid / 2 + radius + 0.05 || Math.abs(vx * fx + vz * fz) > sp.len / 2 + radius + 0.05) continue;
+          list.splice(i, 1);
+          this.parkedChanged = true;
+          this.agents.push({
+            kind, e: this.edges[0]!, fwd: true, s: 0, speed: 0, next: null,
+            x: s.x, z: s.z, dx: fx, dz: fz, heading: s.rot, color: s.color ?? CAR_COLORS[0]!, stuck: 0,
+            knocked: null, parked: true, lift: s.y - this.ground(s.x, s.z),
+          });
+        }
+      }
+    }
   }
 
   /** Veicolo urtato: scivola con attrito, gira su sé stesso e rimbalza sui muri. */

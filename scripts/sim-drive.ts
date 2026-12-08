@@ -31,8 +31,9 @@ for (const ref of city.chunks) {
   buildings.push(...c.buildings);
   // auto parcheggiate: ostacoli come nel gioco
   const props = placeProps(c, city.meta.chunkSize, terrain.at, city.trees ?? [], city.pois);
-  walls.addRings(`cars_${c.key}`, props.carRings);
-  parkedCars += props.carRings.length;
+  // (nel gioco le auto in sosta si spostano se urtate; qui restano ostacoli fissi, caso peggiore per l'autopilota)
+  walls.addRings(`cars_${c.key}`, [...props.carRings, ...props.parkedRings]);
+  parkedCars += props.carRings.length + props.parkedRings.length;
 }
 console.log(`(ostacoli in più: auto parcheggiate e tronchi, ${parkedCars})`);
 walls.addRings("breakwaters", city.lines.filter((l) => l.kind === "breakwater").map(breakwaterOutline));

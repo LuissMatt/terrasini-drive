@@ -39,6 +39,8 @@ export interface ChunkProps {
   palm: Spot[];
   /** Ingombro di auto parcheggiate e tronchi d'albero (rettangoli), da aggiungere alle collisioni. */
   carRings: Ring[];
+  /** Ingombri delle auto e dei furgoni parcheggiati (stesso ordine di nessuno: servono solo alla simulazione). */
+  parkedRings: Ring[];
   /** Fili elettrici: estremi [x, y, z] sui muri. */
   wires: [number, number, number, number, number, number][];
 }
@@ -98,7 +100,7 @@ export function placeProps(
   /** Edifici dei chunk vicini (le strade al bordo del chunk vedono anche quelli). */
   neighbourBuildings: Building[] = [],
 ): ChunkProps {
-  const out: ChunkProps = { lamp: [], pole: [], bush: [], pastorale: [], ficus: [], lanterna: [], lanterna_muro: [], bench: [], flag_it: [], flag_de: [], flag_eu: [], flag_si: [], hedge: [], billboard: [], umbrella: [], planter: [], table: [], palmpot: [], lamppost: [], car: [], van: [], bin: [], tree: [], pine: [], palm: [], carRings: [], wires: [] };
+  const out: ChunkProps = { lamp: [], pole: [], bush: [], pastorale: [], ficus: [], lanterna: [], lanterna_muro: [], bench: [], flag_it: [], flag_de: [], flag_eu: [], flag_si: [], hedge: [], billboard: [], umbrella: [], planter: [], table: [], palmpot: [], lamppost: [], car: [], van: [], bin: [], tree: [], pine: [], palm: [], carRings: [], parkedRings: [], wires: [] };
   const allB = [...chunk.buildings, ...neighbourBuildings];
   const edges = new EdgeGrid(allB);
   const near = new NearIndex(10);
@@ -204,7 +206,8 @@ export function placeProps(
               color: CAR_COLORS[Math.floor(h2(seed + sd, d * 1.3) * CAR_COLORS.length)]!,
             });
           }
-          out.carRings.push(corners);
+          // le auto in sosta non sono muri: le gestisce il traffico (urtate, si spostano)
+          (isBins ? out.carRings : out.parkedRings).push(corners);
         }
       }
     }

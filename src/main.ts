@@ -311,6 +311,9 @@ if (uNight > 0.01 && distance(vColor.rgb, vec3(${bulb.r.toFixed(4)}, ${bulb.g.to
   // traffico sul grafo stradale
   const traffic = new Traffic(city, ground, preset.traffic, 150, lambertVC, setup.shadows);
   traffic.setWalls(walls);
+  // auto in sosta: il traffico le "sveglia" quando vengono urtate
+  for (const c of chunks.loaded.values()) traffic.setParked(c.ref.key, c.details.car ?? null, c.details.van ?? null);
+  chunks.onChange((c, added) => traffic.setParked(c.ref.key, added ? c.details.car ?? null : null, added ? c.details.van ?? null : null));
   if (!params.has("nolife")) scene.add(traffic.group);
   const tracker = new PoiTracker(city.pois, save.discovered);
   const missions = new MissionManager(graph, city.pois, graph.nearestNode(spawn.pos));
@@ -507,6 +510,7 @@ if (uNight > 0.01 && distance(vColor.rgb, vec3(${bulb.r.toFixed(4)}, ${bulb.g.to
       traffic.update(dt, physics);
       const bump = traffic.collide(physics);
       if (bump > 0) physics.impact = Math.max(physics.impact, bump);
+      if (traffic.parkedChanged) { traffic.parkedChanged = false; updateDetails(physics.x, physics.z, true); }
       follow.update(physics, dt);
 
       tracker.update(pos);
