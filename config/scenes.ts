@@ -347,6 +347,7 @@ export const SCENES: Scene[] = [
   },
   ...viaRoma(),
   ...viaOrlando(),
+  ...viaFaniEvola(),
   {
     id: "viale-dalla-chiesa",
     source: "Google Street View (2023–2025): 12 panorami ogni 60–120 m, viste in avanti e sui due lati",
@@ -488,6 +489,115 @@ function viaOrlando(): Scene[] {
       look: look(673, { side: 1, from: 0, to: 370 }, { side: 1, from: 4, to: 668, density: 0.65, inset: 0.9 }),
       buildings: [],
       frontage: [...front(0, 370, 1, [7.0, 12.0]), ...front(370, 673, 3, [7.0, 12.4])],
+    },
+  ];
+}
+
+/**
+ * Via Vittime di Via Fani e Via Monsignor F. P. Evola, da Google Street View (2011–2025): 11 panorami.
+ * - Via Fani (way 362260819, 168 m, senso unico verso SE): lato +1 = SO, lato -1 = NE. Marciapiedi in mattonelle
+ *   rosse, auto in sosta e pali alti a SO. A NE il muretto bianco con la cancellata colorata della scuola, un
+ *   cantiere e palazzine di 3–4 piani; a SO ville coi muri e le cancellate, palme e pini.
+ * - Via Evola (way 50782431, 356 m, da est verso OSO, incrocia il Corso e Via Orlando): lato +1 = NNO, lato -1 =
+ *   SSE. Come Via Roma: case di 2–3 piani gialle, crema e bianche con balconi in ferro e zoccolo, marciapiedi in
+ *   cotto, lanterne a muro, qualche palo alto, auto in sosta sui due lati; in fondo un vecchio edificio in pietra.
+ * - Via Mons. F. P. Evola (way 362260818, 128 m, da ovest verso l'incrocio con Via Fani): lato +1 = SSE, lato -1 =
+ *   NNO. Stradina quasi di campagna senza marciapiedi: muri in pietra, un campo con la serra, villette bianche e rosa.
+ */
+function viaFaniEvola(): Scene[] {
+  const centro = ["#efd99a", "#ecdcb8", "#f1ede4", "#e9cf94", "#e7b9a2", "#f4f1ea", "#e3b25f", "#e8c3a0"];
+  return [
+    {
+      id: "via-vittime-via-fani",
+      source: "Google Street View (2023–2025), 3 panorami ogni ~65 m",
+      roadId: 362260819,
+      look: {
+        width: 6,
+        noCenterLine: true,
+        shops: false,
+        sidewalkRanges: [
+          { side: 1, from: 0, to: 168, width: 1.6, style: "cotto" },
+          { side: -1, from: 0, to: 168, width: 1.6, style: "cotto" },
+        ],
+        poles: [{ side: 1, every: 30, from: 15, to: 160, kind: "pole" }],
+        parking: { side: 1, from: 6, to: 150, density: 0.6, inset: 0.8 },
+      },
+      buildings: [],
+      frontage: [
+        { side: 1, from: 0, to: 168, within: 25, colors: ["#f1ede4", "#efd9a6", "#e8c3a0", "#f4f1ea"], height: [6.4, 10.4], shutters: 1, villas: 0.4 },
+        { side: -1, from: 0, to: 168, within: 15, colors: ["#efe2c6", "#e8c3a0", "#f4f1ea", "#ecdcb8"], height: [9.6, 13.2], shutters: 3 },
+      ],
+      fences: [
+        // a NE il muretto della scuola con la cancellata; a SO i muri delle ville
+        { kind: "muro-cancellata", side: -1, offset: 4.7, from: 2, to: 55 },
+        { kind: "muro-cancellata", side: 1, offset: 4.7, from: 2, to: 62, lots: true },
+        { kind: "muro-cancellata", side: 1, offset: 4.7, from: 85, to: 135, lots: true },
+      ],
+      plants: [
+        { kind: "palm", side: 1, offset: 7, at: 10 }, { kind: "bush", side: 1, offset: 6.5, at: 35 },
+        { kind: "pine", side: 1, offset: 9, at: 60 }, { kind: "tree", side: 1, offset: 7, at: 110 },
+        { kind: "tree", side: -1, offset: 7, at: 30 },
+      ],
+    },
+    {
+      id: "via-evola",
+      source: "Google Street View (2023–2025), 5 panorami ogni 80 m",
+      roadId: 50782431,
+      look: {
+        width: 6.5,
+        noCenterLine: true,
+        shops: false,
+        sidewalkRanges: [
+          { side: 1, from: 0, to: 356, width: 2.4, style: "cotto" },
+          { side: -1, from: 0, to: 356, width: 2.4, style: "cotto" },
+        ],
+        poles: [{ side: 1, every: 45, from: 30, to: 356, kind: "pole" }],
+        parking: { side: 0, from: 8, to: 350, density: 0.45, inset: 0.9, clear: 6 },
+      },
+      buildings: [],
+      frontage: [
+        { side: 1, from: 0, to: 356, within: 9, colors: centro, height: [6.4, 9.8], shutters: 1, plinth: true },
+        { side: -1, from: 0, to: 356, within: 9, colors: centro, height: [6.4, 9.8], shutters: 1, plinth: true },
+      ],
+      rows: [
+        { k: "lanterna_muro", side: -1, offset: 9, from: 12, to: 356, every: 22, facing: "road", toFacade: true },
+        { k: "lanterna_muro", side: 1, offset: 9, from: 40, to: 356, every: 44, facing: "road", toFacade: true },
+      ],
+    },
+    {
+      id: "via-evola-ovest",
+      source: "Google Street View (2011), 3 panorami ogni ~40 m",
+      roadId: 362260818,
+      look: {
+        width: 5,
+        noCenterLine: true,
+        shops: false,
+        sidewalks: [],
+        poles: [{ side: -1, every: 40, from: 20, to: 128, kind: "pole" }],
+        parking: { side: 1, from: 60, to: 120, density: 0.25, inset: 0.6 },
+      },
+      buildings: [],
+      frontage: [
+        { side: 1, from: 0, to: 128, within: 25, colors: ["#e9c3d0", "#f4f2ec", "#efe9de"], height: [3.4, 9.6], shutters: 3 },
+        { side: -1, from: 0, to: 128, within: 25, colors: ["#f4f2ec", "#efe9de", "#ecdcb8"], height: [3.4, 9.6], shutters: 3 },
+      ],
+      fences: [
+        // campo con la serra dietro i pilastri in tufo e la rete; muretto basso davanti alla villa rosa
+        { kind: "muro-pietra", side: -1, offset: 3.0, from: 0, to: 35 },
+        { kind: "muretto-cemento", side: 1, offset: 3.0, from: 0, to: 40 },
+        // il vecchio muro a blocchi lungo il giardino incolto
+        { kind: "muro-pietra", side: 1, offset: 3.0, from: 45, to: 110 },
+        { kind: "muretto-cemento", side: -1, offset: 3.0, from: 70, to: 110 },
+      ],
+      areas: [
+        { kind: "scrub", side: -1, offset: 3.4, from: 0, to: 35, depth: 15 },
+        { kind: "scrub", side: 1, offset: 3.6, from: 45, to: 108, depth: 10 },
+      ],
+      plants: [
+        { kind: "palm", side: 1, offset: 8, at: 25 }, { kind: "tree", side: 1, offset: 6, at: 70 },
+        { kind: "bush", side: 1, offset: 5, at: 90 }, { kind: "tree", side: -1, offset: 6, at: 55 },
+        { kind: "tree", side: -1, offset: 6.5, at: 78 },
+      ],
     },
   ];
 }
