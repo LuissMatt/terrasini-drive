@@ -52,7 +52,8 @@ export type FenceKind =
   | "rete-paletti" // paletti di legno con fili (campi)
   | "muro-rivestito" // muretto con rivestimento in piastrelle e copertina in cotto
   | "muro-cancellata" // muretto intonacato con pilastri e cancellata in ferro nero (ville)
-  | "cancello-ferro"; // cancello carraio in ferro tra due pilastri
+  | "cancello-ferro" // cancello carraio in ferro tra due pilastri
+  | "guardrail"; // guardrail stradale in acciaio zincato su paletti (bordo della scogliera)
 
 export interface Fence {
   kind: FenceKind;

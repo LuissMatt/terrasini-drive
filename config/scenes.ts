@@ -186,6 +186,10 @@ export const SCENES: Scene[] = [
     // Il lato +1 è sempre il mare. Progressive in metri dall'estremo est. Le foto: Palazzo d'Aumale
     // (~100–170 m), il prato del Piazzale del Mediterraneo (~200–330 m), lo spiazzo col cartellone (~450 m),
     // il muretto rivestito e i campi recintati (oltre i 550 m). Le distanze dei tratti senza foto sono stimate.
+    // Da 960 m a 1578 m: 8 panorami Street View (2023–2025) ogni 80 m. La passeggiata finisce a ~1000 m; poi costa
+    // aperta con campi recintati verso il mare e la scarpata con le agavi a monte (linea blu fino a ~1100 m), villette
+    // con muri bianchi e palme a ~1100–1170 m, poi il guardrail sulla scogliera fino alla fine. A monte: campi, un muro
+    // in cemento con la rete verde (~1330–1420 m), un muro in pietra (~1420–1480 m) e le ville coi pini in fondo.
     roadId: 233637538,
     look: {
       width: 7.5,
@@ -193,10 +197,10 @@ export const SCENES: Scene[] = [
         { side: 1, from: 0, to: 1000, width: 2.6, style: "rosa" },
         { side: -1, from: 0, to: 400, width: 2.2, style: "cemento" },
       ],
-      markings: { yellow: 1, blue: { side: -1, from: 20, to: 1000 } },
+      markings: { yellow: 1, blue: { side: -1, from: 20, to: 1100 } },
       poles: [
         { side: -1, every: 26, from: 95, to: 390, kind: "pastorale" },
-        { side: -1, every: 34, from: 420, to: 1000, kind: "pole" },
+        { side: -1, every: 34, from: 420, to: 1578, kind: "pole" },
       ],
       parking: { side: -1, from: 25, to: 330 },
     },
@@ -206,29 +210,55 @@ export const SCENES: Scene[] = [
     ],
     frontage: [
       // oltre il piazzale: case basse bianche, poche e lontane dalla strada (foto 1–3)
-      { side: -1, from: 400, to: 1000, within: 70, colors: ["#f4f2ec", "#efece4", "#f6f3ea", "#ebe6da"], height: [3.6, 7.0], shutters: 3 },
+      { side: -1, from: 400, to: 1420, within: 70, colors: ["#f4f2ec", "#efece4", "#f6f3ea", "#ebe6da"], height: [3.6, 7.0], shutters: 3 },
+      // in fondo: villette a uno o due piani nei giardini, alcune col tetto in tegole (foto 1520 m)
+      { side: -1, from: 1420, to: 1578, within: 40, colors: ["#f4f2ec", "#efd9a6", "#efe9de", "#e8cfb0"], height: [3.4, 6.6], shutters: 1, villas: 0.6 },
+      { side: 1, from: 1080, to: 1578, within: 40, colors: ["#f4f2ec", "#efe9de", "#ebe6da"], height: [3.4, 6.6], shutters: 3, villas: 0.4 },
     ],
     fences: [
       // ringhiera bianca a tubi sul bordo esterno della passeggiata
       { kind: "ringhiera-tubolare", side: 1, offset: 6.25, from: 2, to: 1000 },
       // lato monte: muretto rivestito con copertina in cotto (foto 2), poi campi con paletti e fili (foto 1)
       { kind: "muro-rivestito", side: -1, offset: 6.0, from: 540, to: 610 },
-      { kind: "rete-paletti", side: -1, offset: 6.5, from: 640, to: 1000 },
+      { kind: "rete-paletti", side: -1, offset: 6.5, from: 640, to: 1100 },
+      // lato mare oltre la passeggiata: campi con paletti, villette coi muri bianchi, poi il guardrail sulla scogliera
+      { kind: "rete-paletti", side: 1, offset: 6.0, from: 1004, to: 1095 },
+      { kind: "muro-cancellata", side: 1, offset: 5.2, from: 1095, to: 1175, lots: true },
+      { kind: "rete-paletti", side: 1, offset: 6.0, from: 1175, to: 1235 },
+      { kind: "guardrail", side: 1, offset: 4.4, from: 1235, to: 1578 },
+      // lato monte: muretto di cemento davanti al campo (foto 1120 m), muro con la rete verde, muro in pietra, ville
+      { kind: "muretto-cemento", side: -1, offset: 4.6, from: 1105, to: 1150 },
+      { kind: "muretto-cemento", side: -1, offset: 4.6, from: 1330, to: 1420 },
+      { kind: "muro-pietra", side: -1, offset: 4.6, from: 1420, to: 1480 },
+      { kind: "muro-cancellata", side: -1, offset: 4.6, from: 1480, to: 1578, lots: true },
     ],
     areas: [
       // scarpata verso gli scogli: erba secca e agavi
       { kind: "scrub", side: 1, offset: 6.4, from: 0, to: 1000, depth: 7 },
+      { kind: "scrub", side: 1, offset: 4.6, from: 1000, to: 1578, depth: 12 },
       // prato del Piazzale del Mediterraneo (foto 4)
       { kind: "grass", side: -1, offset: 6.2, from: 195, to: 335, depth: 16 },
       // spiazzo incolto con il cartellone (foto 3) e campi oltre la recinzione (foto 1)
       { kind: "scrub", side: -1, offset: 4.5, from: 405, to: 530, depth: 40 },
-      { kind: "scrub", side: -1, offset: 7, from: 640, to: 1000, depth: 25 },
+      { kind: "scrub", side: -1, offset: 7, from: 640, to: 1100, depth: 25 },
+      { kind: "scrub", side: -1, offset: 5, from: 1150, to: 1330, depth: 40 },
     ],
     plants: [
       { kind: "bush", side: 1, offset: 8.5, at: 60 }, { kind: "bush", side: 1, offset: 9, at: 210 },
       { kind: "bush", side: 1, offset: 8.2, at: 380 }, { kind: "bush", side: 1, offset: 8.8, at: 520 },
       { kind: "bush", side: 1, offset: 8.4, at: 700 }, { kind: "bush", side: 1, offset: 8.6, at: 860 },
       { kind: "palm", side: -1, offset: 9, at: 230 }, { kind: "palm", side: -1, offset: 12, at: 300 },
+      // palme davanti alle villette sul mare (~1120 m) e a monte (~1060 m)
+      { kind: "palm", side: 1, offset: 8, at: 1110 }, { kind: "palm", side: 1, offset: 9, at: 1150 },
+      { kind: "palm", side: 1, offset: 8, at: 1205 }, { kind: "palm", side: -1, offset: 10, at: 1060 },
+      // cespugli e alberi oltre il guardrail
+      { kind: "bush", side: 1, offset: 7, at: 1270 }, { kind: "bush", side: 1, offset: 7.5, at: 1360 },
+      { kind: "tree", side: 1, offset: 8, at: 1450 }, { kind: "tree", side: 1, offset: 8, at: 1500 },
+      { kind: "tree", side: 1, offset: 9, at: 1550 },
+    ],
+    plantRows: [
+      // giardini delle ville in fondo, a monte: pini, oleandri, ulivi
+      { side: -1, offset: [7, 12], from: 1425, to: 1575, every: 8, kinds: ["pine", "bush", "tree", "bush", "pine", "palm"] },
     ],
     rows: [
       // panchine rivolte al mare lungo la passeggiata
@@ -244,6 +274,41 @@ export const SCENES: Scene[] = [
       { k: "hedge", side: -1, offset: 6.6, from: 200, to: 330, every: 2.6, facing: "along" },
       // cartellone nello spiazzo (foto 3)
       { k: "billboard", side: -1, offset: 9, from: 455, to: 455, every: 0, facing: "along" },
+    ],
+  },
+  {
+    id: "lungomare-impastato-sud",
+    source: "Google Street View (2023–2025): 4 panorami ogni 80 m nell'ultimo tratto del lungomare",
+    // Way OSM 1340238782 (303 m) verso SSE, dopo i raccordi dove finisce la way principale. Lato +1 = mare (OSO),
+    // lato -1 = monte. Viale di ville senza mezzeria: a monte muri rivestiti in pietra, muri bianchi con cancellate
+    // e grigliati, siepi, pini e villette col tetto in tegole; verso il mare ville coi muri bianchi, poi un tratto
+    // di guardrail con lo steccato di legno e un muretto in cemento. Pali della luce e della corrente a monte.
+    roadId: 1340238782,
+    look: {
+      width: 6.5,
+      noCenterLine: true,
+      sidewalkRanges: [{ side: -1, from: 0, to: 303, width: 1.2, style: "cemento" }],
+      poles: [{ side: -1, every: 34, from: 10, to: 303, kind: "pole" }],
+      parking: { side: 0, from: 10, to: 295, density: 0.15, inset: 0.7 },
+      shops: false,
+    },
+    buildings: [],
+    frontage: [
+      { side: -1, from: 0, to: 303, within: 35, colors: ["#efd9a6", "#f4f2ec", "#efe9de", "#e8cfb0", "#e3b9a0"], height: [3.4, 6.6], shutters: 1, villas: 0.65 },
+      { side: 1, from: 0, to: 303, within: 35, colors: ["#f4f2ec", "#efe9de", "#ebe6da"], height: [3.4, 6.6], shutters: 3, villas: 0.5 },
+    ],
+    fences: [
+      { kind: "pietra-cancellata", side: -1, offset: 4.6, from: 0, to: 45 },
+      { kind: "muro-cancellata", side: -1, offset: 4.6, from: 45, to: 230, lots: true },
+      { kind: "pietra-cancellata", side: -1, offset: 4.6, from: 230, to: 303 },
+      { kind: "muro-cancellata", side: 1, offset: 3.8, from: 0, to: 135, lots: true },
+      { kind: "guardrail", side: 1, offset: 3.8, from: 140, to: 230 },
+      { kind: "rete-paletti", side: 1, offset: 5.0, from: 140, to: 230 },
+      { kind: "muretto-cemento", side: 1, offset: 3.8, from: 235, to: 303 },
+    ],
+    plantRows: [
+      { side: -1, offset: [7, 12], from: 4, to: 300, every: 8, kinds: ["pine", "bush", "tree", "bush", "palm", "bush", "pine"] },
+      { side: 1, offset: [6, 11], from: 6, to: 300, every: 8, kinds: ["tree", "bush", "pine", "bush", "tree", "bush"] },
     ],
   },
   {

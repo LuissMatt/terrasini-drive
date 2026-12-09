@@ -298,6 +298,7 @@ const FENCE_COLORS = {
   wood: new THREE.Color("#7a6248"),
   tiles: new THREE.Color("#a58472"),
   cotto: new THREE.Color("#b5603f"),
+  steel: new THREE.Color("#a9adae"),
 };
 
 /** Recinzioni e muretti di confine. */
@@ -392,6 +393,21 @@ function buildFences(fb: FB, fences: Fence[], ground: (x: number, z: number) => 
         // muretto con rivestimento a piastrelle e copertina in cotto (foto: lato monte del lungomare)
         thickWall(fb, pts, 0.35, 1.35, ground, C.tiles, K_STONE, seed + 3, C.cotto);
         break;
+      case "guardrail": {
+        // paletti zincati ogni 2 m e la lama a doppia onda tra 0,45 e 0,8 m
+        for (const { p, d } of alongLine(pts, 2)) {
+          const y = ground(p[0], p[1]);
+          boxQuads(fb, p, d, 0.1, 0.12, y - 0.3, y + 0.75, C.steel, 1, seed);
+        }
+        for (let k = 1; k < pts.length; k++) {
+          const a = pts[k - 1]!, b = pts[k]!, L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (L < 0.05) continue;
+          const mid: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], d: Vec2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+          const y = (ground(a[0], a[1]) + ground(b[0], b[1])) / 2;
+          boxQuads(fb, mid, d, L + 0.05, 0.06, y + 0.45, y + 0.8, C.steel, 1, seed);
+        }
+        break;
+      }
       case "paletti":
         for (const p of [pts[0]!, pts[pts.length - 1]!]) boxQuads(fb, p, [1, 0], 0.16, 0.16, ground(p[0], p[1]) - 0.3, ground(p[0], p[1]) + 1.9, C.rust, 1, seed);
         break;
