@@ -281,6 +281,7 @@ export const SCENES: Scene[] = [
     ],
   },
   ...viaRoma(),
+  ...viaOrlando(),
   {
     id: "viale-dalla-chiesa",
     source: "Google Street View (2023–2025): 12 panorami ogni 60–120 m, viste in avanti e sui due lati",
@@ -374,6 +375,54 @@ function viaRoma(): Scene[] {
       look: look(0, 0, 56, 0),
       buildings: [],
       ...rest(56),
+    },
+  ];
+}
+
+/**
+ * Via Vittorio Emanuele Orlando, da Google Street View (2023–2025): 12 panorami ogni 80 m, viste in avanti.
+ * Due way OSM a senso unico verso SSE, parallele al Corso: 233666282 (284 m, dalla curva a nord) e 233695472
+ * (673 m, fino a via Paternostro e oltre). Lato +1 = ovest-sud-ovest, lato -1 = est-nord-est. Niente alberi:
+ * - carreggiata di ~7 m senza mezzeria, auto in sosta; strisce blu a est nel primo tratto, poi a ovest fino a ~650 m;
+ * - marciapiedi stretti in cemento grigio con cordolo chiaro sui due lati;
+ * - pali della luce alti sul lato est, ogni ~32 m;
+ * - palazzine di 2–4 piani: intonaci bianchi, crema, gialli, rosa e salmone, balconi in ferro, zoccoli in pietra,
+ *   persiane marroni a nord, più tapparelle e saracinesche dei garage verso sud; quasi niente negozi.
+ */
+function viaOrlando(): Scene[] {
+  const colors = ["#f1ede4", "#ecdcb8", "#e9cf94", "#e7b9a2", "#dd9a7a", "#efe2c6", "#e8c3a0", "#f4f1ea"];
+  const look = (to: number, blue: { side: number; from: number; to: number }, parking: RoadLook["parking"]): RoadLook => ({
+    width: 7,
+    shops: false,
+    noCenterLine: true,
+    sidewalkRanges: [
+      { side: 1, from: 0, to, width: 2.2, style: "cemento" },
+      { side: -1, from: 0, to, width: 2.2, style: "cemento" },
+    ],
+    markings: { blue },
+    poles: [{ side: -1, every: 32, from: 12, to, kind: "pole" }],
+    parking,
+  });
+  const front = (from: number, to: number, shutters: number, height: [number, number]) => [
+    { side: 1, from, to, within: 9, colors, height, shutters, plinth: true },
+    { side: -1, from, to, within: 9, colors, height, shutters, plinth: true },
+  ];
+  return [
+    {
+      id: "via-orlando-nord",
+      source: "Google Street View (2023–2025), 4 panorami tra la curva a nord e l'incrocio con via Pitrè",
+      roadId: 233666282,
+      look: look(284, { side: -1, from: 6, to: 284 }, { side: 0, from: 6, to: 280, density: 0.7, inset: 0.9 }),
+      buildings: [],
+      frontage: front(0, 284, 1, [7.0, 11.0]),
+    },
+    {
+      id: "via-orlando-sud",
+      source: "Google Street View (2023–2025), 8 panorami fino a via Paternostro e oltre",
+      roadId: 233695472,
+      look: look(673, { side: 1, from: 0, to: 370 }, { side: 1, from: 4, to: 668, density: 0.65, inset: 0.9 }),
+      buildings: [],
+      frontage: [...front(0, 370, 1, [7.0, 12.0]), ...front(370, 673, 3, [7.0, 12.4])],
     },
   ];
 }

@@ -245,7 +245,9 @@ export function buildRoadsGeometry(
     const L = offsetLine(pts, hw), R = offsetLine(pts, -hw);
     for (let i = 1; i < pts.length; i++) {
       const code = surfAt((s[i - 1]! + s[i]!) / 2);
-      const a = (u: number, k: number) => [u, s[k]!, code, hw];
+      // lo shader disegna il blu a -u: per il blu sul lato +1 (senza linea gialla) si ribalta u
+      const flip = mk?.blue && mk.blue.side > 0 && !mk.yellow && (code === SURF.asphaltBlue || code === SURF.asphaltWhite) ? -1 : 1;
+      const a = (u: number, k: number) => [u * flip, s[k]!, code, hw];
       const l0 = V(L[i - 1]!, y), l1 = V(L[i]!, y), r0 = V(R[i - 1]!, y), r1 = V(R[i]!, y);
       mb.tri(l0, l1, r1, [a(hw, i - 1), a(hw, i), a(-hw, i)]);
       mb.tri(l0, r1, r0, [a(hw, i - 1), a(-hw, i), a(-hw, i - 1)]);
